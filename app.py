@@ -309,10 +309,19 @@ def main():
     if not file:
         st.info("Upload a CSV to begin. Try the Titanic or Superstore dataset from Kaggle.")
         return
-    try:
-        df = pd.read_csv(file)
-    except Exception as e:
-        st.error(f"Could not read this file as CSV: {e}")
+    df, last_err = None, None
+    for enc in ("utf-8", "utf-8-sig", "cp1252", "latin-1"):
+        try:
+            file.seek(0)
+            df = pd.read_csv(file, encoding=enc)
+            break
+        except UnicodeDecodeError as e:
+            last_err = e
+        except Exception as e:
+            st.error(f"Could not read this file as CSV: {e}")
+            return
+    if df is None:
+        st.error(f"Could not read this file as CSV: {last_err}")
         return
     if len(df) > MAX_ROWS:
         df = df.sample(MAX_ROWS, random_state=0)
