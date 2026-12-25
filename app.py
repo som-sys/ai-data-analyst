@@ -2,6 +2,7 @@
 import ast
 import builtins
 import contextlib
+import html
 import io
 import re
 import sys
@@ -214,8 +215,78 @@ def eda_tab(df):
         st.markdown(st.session_state.summary)
 
 
+# ---------------- UI helpers ----------------
+CSS = """
+<style>
+#MainMenu, footer {visibility: hidden;}
+.block-container {max-width: 1100px; padding-top: 2rem; padding-bottom: 7rem;}
+.grad {background: linear-gradient(90deg,#7c5cff,#38bdf8); -webkit-background-clip: text;
+       -webkit-text-fill-color: transparent; font-weight: 800;}
+.hero {text-align: center; padding: 2.5rem 0 1rem;}
+.hero h1 {font-size: 3rem; margin: 0;}
+.hero p {font-size: 1.15rem; opacity: .75; margin-top: .5rem;}
+.cards {display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 1rem; margin: 1.5rem 0;}
+.card {background: rgba(124,92,255,.08); border: 1px solid rgba(124,92,255,.25); border-radius: 18px;
+       padding: 1.25rem; box-shadow: 0 6px 24px rgba(0,0,0,.18);}
+.card h3 {margin: .2rem 0 .4rem; font-size: 1.1rem;}
+.card p {margin: 0; opacity: .75; font-size: .95rem;}
+.hint {text-align: center; opacity: .85; margin-top: 1.5rem; font-size: 1.05rem;}
+.badges {display: flex; flex-wrap: wrap; gap: .5rem; margin: .5rem 0 1rem;}
+.badge {background: linear-gradient(90deg, rgba(124,92,255,.25), rgba(56,189,248,.25));
+        border: 1px solid rgba(124,92,255,.35); border-radius: 999px; padding: .25rem .8rem; font-size: .85rem;}
+[data-testid="stMetric"] {background: rgba(124,92,255,.08); border: 1px solid rgba(124,92,255,.2);
+        border-radius: 16px; padding: 1rem; box-shadow: 0 4px 16px rgba(0,0,0,.15);}
+.stButton > button {border-radius: 12px; border: 1px solid rgba(124,92,255,.4);}
+.stTabs [data-baseweb="tab"] {font-size: 1rem; padding: .6rem 1rem;}
+[data-testid="stChatMessage"] {border-radius: 16px;}
+section[data-testid="stSidebar"] {border-right: 1px solid rgba(124,92,255,.2);}
+@media (max-width: 640px) {.hero h1 {font-size: 2.1rem;}}
+</style>
+"""
+
+WELCOME = """
+<div class="hero"><h1 class="grad">📊 AI Data Analyst</h1>
+<p>Drop in a CSV and talk to your data in plain English.</p></div>
+<div class="cards">
+<div class="card"><h3>📋 Overview</h3><p>Instant stats, missing values, charts and an AI-written summary.</p></div>
+<div class="card"><h3>💬 Ask your data</h3><p>Ask questions in plain English. See the answer, the chart and the code.</p></div>
+<div class="card"><h3>🔬 Deep analysis</h3><p>An agent plans several steps, fixes its own errors and writes a report.</p></div>
+</div>
+<div class="hint">📎 Attach a CSV in the bar below to begin</div>
+"""
+
+
+def load_csv(file):
+    """Try several encodings. Returns (df, error_message)."""
+    last = None
+    for enc in ("utf-8", "utf-8-sig", "cp1252", "latin-1"):
+        try:
+            file.seek(0)
+            return pd.read_csv(file, encoding=enc), None
+        except UnicodeDecodeError as e:
+            last = e
+        except Exception as e:
+            return None, f"Could not read this file as CSV: {e}"
+    return None, f"Could not read this file as CSV: {last}"
+
+
+def suggestions(df):
+    num = list(df.select_dtypes(include="number").columns)
+    third = f"Plot the distribution of {num[0]}" if num else "Show the first 10 rows"
+    return ["Summarise this dataset", "Show missing values for each column", third]
+
+
+def set_pending(q):
+    st.session_state.pending_q = q
+
+
 def chat_tab(df):
-    st.caption("Ask in plain English. The generated code is shown so you can verify it.")
+    pending = st.session_state.pop("pending_q", None)
+    if not st.session_state.history and not pending:
+        st.caption("Try one of these, or type your own question in the bar below:")
+        for col, s in zip(st.columns(3), suggestions(df)):
+            col.button(s, key=f"ex_{s}", on_click=set_pending, args=(s,), use_container_width=True)
+
     for h in st.session_state.history:
         with st.chat_message("user"):
             st.write(h["q"])
@@ -226,7 +297,7 @@ def chat_tab(df):
             else:
                 show_output(h["stdout"], h["result"], h["pngs"])
 
-    q = st.chat_input("e.g. What is the average value by category?")
+    q = pending
     if not q:
         return
     with st.chat_message("user"):
@@ -291,49 +362,70 @@ def agent_tab(df):
 
 
 # ---------------- Main ----------------
+def clear_chat():
+    st.session_state.history = []
+
+
 def main():
-    st.set_page_config(page_title="AI Data Analyst", page_icon="📊", layout="wide")
-    st.title("📊 AI Data Analyst")
-    st.write("Upload a CSV, get an instant overview, ask questions in plain English, "
-             "or run a deeper multi-step analysis.")
+    st.set_page_config(page_title="AI Data Analyst", page_icon="📊", layout="wide",
+                       initial_sidebar_state="expanded")
+    st.markdown(CSS, unsafe_allow_html=True)
+    for k, v in (("history", []), ("df", None), ("file_name", None), ("summary", None)):
+        st.session_state.setdefault(k, v)
 
     with st.sidebar:
-        st.header("Settings")
-        st.text_input("Your own API key (optional)", type="password", key="user_key",
+        st.markdown('<h2 class="grad">📊 AI Data Analyst</h2>', unsafe_allow_html=True)
+        st.text_input("🔑 Your own API key (optional)", type="password", key="user_key",
                       help="Leave empty to use the free demo quota. Your key is never stored.")
         if not st.session_state.get("user_key"):
-            st.caption(f"Demo AI calls used: {st.session_state.get('calls', 0)}/{MAX_FREE_CALLS}")
-        st.caption("Don't upload sensitive data: contents are sent to an AI provider.")
+            used = st.session_state.get("calls", 0)
+            st.progress(min(used / MAX_FREE_CALLS, 1.0))
+            st.caption(f"Demo AI calls used: {used}/{MAX_FREE_CALLS}")
+        if st.session_state.df is not None:
+            st.button("🧹 Clear chat", on_click=clear_chat, use_container_width=True)
+        st.caption("🔒 Don't upload sensitive data: contents are sent to an AI provider.")
 
-    file = st.file_uploader("Upload a CSV file (max 10 MB)", type="csv")
-    if not file:
-        st.info("Upload a CSV to begin. Try the Titanic or Superstore dataset from Kaggle.")
-        return
-    df, last_err = None, None
-    for enc in ("utf-8", "utf-8-sig", "cp1252", "latin-1"):
-        try:
-            file.seek(0)
-            df = pd.read_csv(file, encoding=enc)
-            break
-        except UnicodeDecodeError as e:
-            last_err = e
-        except Exception as e:
-            st.error(f"Could not read this file as CSV: {e}")
-            return
+    # Bottom bar: question box + CSV attach (needs Streamlit >= 1.43)
+    try:
+        prompt = st.chat_input("Ask a question about your data, or attach a CSV 📎...",
+                               accept_file=True, file_type=["csv"])
+        files, text = (prompt["files"], (prompt["text"] or "").strip()) if prompt else ([], "")
+    except TypeError:  # older Streamlit: fall back to sidebar upload
+        up = st.sidebar.file_uploader("Upload a CSV", type="csv")
+        files = [up] if up and up.name != st.session_state.file_name else []
+        t = st.chat_input("Ask a question about your data...")
+        text = (t or "").strip()
+
+    if files:
+        df, err = load_csv(files[0])
+        if err:
+            st.error(err)
+        else:
+            if len(df) > MAX_ROWS:
+                df = df.sample(MAX_ROWS, random_state=0)
+                st.warning(f"Large file: using a random sample of {MAX_ROWS:,} rows.")
+            st.session_state.df = df
+            st.session_state.file_name = files[0].name
+            st.session_state.history = []
+            st.session_state.summary = None
+    if text:
+        if st.session_state.df is None:
+            st.warning("Attach a CSV first using the 📎 in the bar below.")
+        else:
+            st.session_state.pending_q = text
+
+    df = st.session_state.df
     if df is None:
-        st.error(f"Could not read this file as CSV: {last_err}")
+        st.markdown(WELCOME, unsafe_allow_html=True)
         return
-    if len(df) > MAX_ROWS:
-        df = df.sample(MAX_ROWS, random_state=0)
-        st.warning(f"Large file: using a random sample of {MAX_ROWS:,} rows.")
 
-    if st.session_state.get("file_id") != (file.name, file.size):
-        st.session_state.file_id = (file.name, file.size)
-        st.session_state.history = []
-        st.session_state.summary = None
+    st.markdown(
+        f'<div class="badges"><span class="badge">📄 {html.escape(str(st.session_state.file_name))}</span>'
+        f'<span class="badge">🧮 {len(df):,} rows</span>'
+        f'<span class="badge">🏷️ {len(df.columns)} columns</span></div>', unsafe_allow_html=True)
 
-    tabs = st.tabs(["📋 Overview", "💬 Ask your data", "🔬 Deep analysis"])
-    for tab, fn in zip(tabs, (eda_tab, chat_tab, agent_tab)):
+    tabs = st.tabs(["💬 Chat", "📋 Overview", "🔬 Deep analysis"])
+    for tab, fn in zip(tabs, (chat_tab, eda_tab, agent_tab)):
         with tab:
             try:
                 fn(df)
