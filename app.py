@@ -491,6 +491,10 @@ def intro_page():
     st.markdown('<div class="hero"><h1 class="grad">🔑 Before you start</h1>'
                 '<p>How the API key works in this app, in plain English.</p></div>',
                 unsafe_allow_html=True)
+    _, skip_col = st.columns([5, 1.6])
+    skip_col.button("Skip this page →", on_click=continue_demo, key="skip_top",
+                    help="Go straight to the app. You can add your own key later from the sidebar.",
+                    use_container_width=True)
     st.markdown(f"""<div class="cards">
 <div class="card"><h3>🤔 What is an API key?</h3><p>A password-like code that lets this app ask an AI model
 ({prov}) to write analysis code and summaries for you. Without a key, the AI part cannot run.</p></div>
@@ -529,6 +533,11 @@ session's memory and this app does not save it to a file or database. Closing th
                   use_container_width=True)
         if st.session_state.get("intro_err"):
             st.error("Please paste a key first, or choose the free demo.")
+
+    st.markdown('<div class="hint">Not sure yet? You can skip this page and add your own key '
+                'any time from the sidebar.</div>', unsafe_allow_html=True)
+    _, mid, _ = st.columns([2, 2, 2])
+    mid.button("Skip for now →", on_click=continue_demo, key="skip_bottom", use_container_width=True)
 
 
 def key_faq():
