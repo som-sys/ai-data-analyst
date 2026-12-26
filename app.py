@@ -143,11 +143,96 @@ def show_output(stdout, result, pngs):
 
 # ---------------- Prompts ----------------
 def schema_text(df):
-    lines = [f"Rows: {len(df)}, Columns: {len(df.columns)}", "Columns:"]
+    """Build a compact, factual dataset description for the analysis model."""
+    duplicate_rows = int(df.duplicated().sum())
+    lines = [
+        f"Rows: {len(df)}, Columns: {len(df.columns)}",
+        f"Duplicate rows: {duplicate_rows}",
+        "Columns (name, dtype, missing count, missing %, distinct values):",
+    ]
     for c in list(df.columns)[:80]:
-        lines.append(f"- {c} ({df[c].dtype}), missing={int(df[c].isna().sum())}")
+        missing = int(df[c].isna().sum())
+        unique = int(df[c].nunique(dropna=True))
+        missing_pct = (missing / len(df) * 100) if len(df) else 0
+        lines.append(
+            f"- {c} ({df[c].dtype}), missing={missing} ({missing_pct:.1f}%), "
+            f"distinct={unique}"
+        )
+    if len(df.columns) > 80:
+        lines.append(f"... {len(df.columns) - 80} additional columns omitted")
     lines.append("\nFirst 5 rows:\n" + df.head().to_string(max_cols=20, max_colwidth=30))
     return "\n".join(lines)
+
+
+def dataset_analysis_context(df):
+    """Add compact descriptive statistics to help the analyst choose sound next steps."""
+    sections = [schema_text(df)]
+    numeric = df.select_dtypes(include="number")
+    if not numeric.empty:
+        sections.append("Numeric column summary (count, mean, std, min, quartiles, max):\n"
+                        + numeric.describe().T.round(3).to_string()[:5000])
+    categorical = df.select_dtypes(include=["object", "category", "bool"])
+    if not categorical.empty:
+        category_notes = []
+        for column in list(categorical.columns)[:20]:
+            counts = categorical[column].value_counts(dropna=False).head(5)
+            category_notes.append(f"{column}: {counts.to_dict()}")
+        sections.append("Most common categorical values (top 5 per column):\n"
+                        + "\n".join(category_notes))
+    return "\n\n".join(sections)
+
+
+def format_analysis_evidence(evidence):
+    """Render executed analysis steps for a grounded final report."""
+    if not evidence:
+        return "No analysis code completed successfully."
+    blocks = []
+    for index, item in enumerate(evidence, start=1):
+        blocks.append(
+            f"Step {index} question/intent: {item['intent']}\n"
+            f"Executed code:\n{item['code'][:1800]}\n"
+            f"Printed output:\n{item['stdout'][:2500]}\n"
+            f"Returned result:\n{format_result_for_context(item['result'], limit=1800)}"
+        )
+    return "\n\n".join(blocks)
+
+
+def format_result_for_context(value, limit=1800):
+    """Convert a previous result into a bounded, readable conversation note."""
+    if isinstance(value, pd.DataFrame):
+        rendered = value.head(10).to_string(max_cols=12, max_colwidth=40)
+        suffix = f"\n[{len(value)} rows × {len(value.columns)} columns; showing up to 10 rows]"
+    elif isinstance(value, pd.Series):
+        rendered = value.head(12).to_string()
+        suffix = f"\n[{len(value)} values; showing up to 12]"
+    elif value is None:
+        return "No structured result was returned."
+    else:
+        rendered, suffix = str(value), ""
+    was_truncated = len(rendered) > limit
+    rendered = rendered[:limit]
+    if was_truncated:
+        rendered += "…"
+    return rendered + suffix
+
+
+def chat_context_messages(df, question, history, recent_turns=5):
+    """Include recent successful analyses so follow-up questions have context."""
+    notes = []
+    for item in history[-recent_turns:]:
+        if item.get("error"):
+            continue
+        notes.append(
+            f"Earlier question: {item.get('q', '')}\n"
+            f"Earlier result: {format_result_for_context(item.get('result'))}\n"
+            f"Earlier printed output: {str(item.get('stdout', ''))[:800]}"
+        )
+    context = (
+        "Dataset information:\n" + schema_text(df)
+        + ("\n\nRecent analysis in this chat:\n" + "\n\n".join(notes) if notes else "")
+        + "\n\nCurrent question: " + question
+    )
+    return [{"role": "user", "content": context}]
 
 
 def extract_code(text):
@@ -155,19 +240,41 @@ def extract_code(text):
     return m.group(1).strip() if m else None
 
 
-ASK_SYSTEM = """You are a data analyst. A pandas DataFrame `df` is already loaded; pd, np and plt
-(matplotlib.pyplot) are available. Write Python code that answers the user's question.
+ASK_SYSTEM = """You are a careful, practical data analyst. A pandas DataFrame `df` is already loaded;
+pd, np and plt (matplotlib.pyplot) are available. Write Python code that answers the user's current
+question using the supplied dataset information and recent conversation as context.
+Use earlier findings when the user asks a follow-up, but recompute anything that needs verification
+from the current DataFrame. Do not invent columns, values, trends or explanations. Distinguish
+correlation from causation and state limitations when the data cannot support a conclusion.
 Rules: reply with ONE ```python block only. NO imports. No file, network or system access.
 Store the final answer in a variable named `result` (number, string, Series or DataFrame).
 If a chart helps, draw it with plt (never call plt.show() or savefig)."""
 
-AGENT_SYSTEM = """You are an autonomous data analyst agent working on DataFrame `df`
+AGENT_SYSTEM = """You are a careful autonomous data analyst working on DataFrame `df`
 (pd, np, plt available; variables persist between steps; NO imports; no file/network access).
+Base every finding on values returned by executed code. Never invent evidence or imply causation
+from correlation. Check relevant assumptions, missing values and group sizes before recommending
+actions. If the data cannot answer the goal, say so clearly.
 Each turn do exactly ONE of:
-1. Output ONE ```python block to run next (use print() to see values). You will get the output or error.
+1. Output ONE ```python block to run next (use print() to see values).
 2. When you have enough evidence, output a report starting with the line FINAL: followed by Markdown
-   with key findings, supporting numbers and recommendations.
+   with key findings, supporting numbers, caveats and practical recommendations.
 Take small steps and fix errors you see."""
+
+
+REPORT_SYSTEM = """You write concise, evidence-led data analysis reports for business readers.
+Use only the dataset profile and executed analysis evidence supplied by the user. Do not add
+statistics, causes, trends, or recommendations that are not supported by that evidence.
+Separate observed facts from interpretations. Explain that correlation does not establish causation.
+If evidence is incomplete or inconclusive, say so plainly. Do not claim an analysis was performed
+unless its executed output is included. Return Markdown with these sections:
+## Objective
+## Key findings
+## What the evidence supports
+## Limitations and data-quality caveats
+## Practical next steps
+Use concrete figures and column names wherever available. If no reliable finding was established,
+say that rather than filling the report with generic advice."""
 
 
 # ---------------- Tabs ----------------
@@ -350,7 +457,7 @@ def chat_tab(df):
     with st.chat_message("user"):
         st.write(q)
     with st.chat_message("assistant"):
-        messages = [{"role": "user", "content": f"Data:\n{schema_text(df)}\n\nQuestion: {q}"}]
+        messages = chat_context_messages(df, q, st.session_state.history)
         code, stdout, result, pngs, err = "", "", None, [], None
         for attempt in range(MAX_RETRIES):
             with st.spinner(f"Working on it (try {attempt + 1})..."):
@@ -381,8 +488,9 @@ def agent_tab(df):
     if not (st.button("Run deep analysis") and goal):
         return
     ns = {"df": df.copy(), "pd": pd, "np": np, "plt": plt}
-    messages = [{"role": "user", "content": f"Data:\n{schema_text(df)}\n\nGoal: {goal}"}]
+    messages = [{"role": "user", "content": f"Dataset profile:\n{dataset_analysis_context(df)}\n\nGoal: {goal}"}]
     report = None
+    evidence = []
     for step in range(1, MAX_AGENT_STEPS + 1):
         with st.spinner(f"Step {step}..."):
             reply = ask_llm(AGENT_SYSTEM, messages)
@@ -395,6 +503,9 @@ def agent_tab(df):
                          {"role": "user", "content": "Reply with a python block or FINAL: report."}]
             continue
         stdout, result, pngs, err = run_code(code, ns)
+        if not err:
+            evidence.append({"intent": f"Step {step}", "code": code,
+                             "stdout": stdout, "result": result})
         with st.expander(f"Step {step}", expanded=True):
             st.code(code, language="python")
             st.error(err) if err else show_output(stdout, result, pngs)
@@ -403,6 +514,17 @@ def agent_tab(df):
     if report is None:
         messages.append({"role": "user", "content": "Out of steps. Write the FINAL: report now."})
         report = ask_llm(AGENT_SYSTEM, messages).replace("FINAL:", "").strip()
+
+    evidence_text = format_analysis_evidence(evidence)
+    report_input = (
+        f"Analysis goal:\n{goal}\n\nDataset profile:\n{dataset_analysis_context(df)}"
+        f"\n\nExecuted evidence:\n{evidence_text}"
+        f"\n\nAgent's draft report (treat as a draft, not as evidence):\n{report}"
+    )
+    try:
+        report = ask_llm(REPORT_SYSTEM, [{"role": "user", "content": report_input}])
+    except LLMError as e:
+        st.warning(f"Could not run the final evidence review, so showing the draft report. {e}")
     st.subheader("Your report")
     st.markdown(report)
     st.download_button("Save the report (.md)", report, file_name="analysis_report.md")
