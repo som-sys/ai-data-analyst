@@ -235,6 +235,47 @@ def chat_context_messages(df, question, history, recent_turns=5):
     return [{"role": "user", "content": context}]
 
 
+
+def business_analysis_guidance(df, goal):
+    """Suggest a business-analysis approach without assuming the dataset's meaning."""
+    numeric = list(df.select_dtypes(include="number").columns)
+    categorical = list(df.select_dtypes(include=["object", "category", "bool"]).columns)
+    date_like = [
+        column for column in df.columns
+        if any(token in str(column).lower() for token in
+               ("date", "time", "month", "year", "day", "timestamp"))
+    ]
+    metric_like = [
+        column for column in numeric
+        if any(token in str(column).lower() for token in
+               ("revenue", "sales", "amount", "price", "profit", "cost",
+                "quantity", "units", "orders", "count", "rate", "churn"))
+    ]
+    candidates = [
+        f"Numeric measures to inspect: {numeric[:25]}",
+        f"Possible business metrics based on column names (verify meaning): {metric_like[:15]}",
+        f"Categorical dimensions for comparisons: {categorical[:25]}",
+        f"Possible time columns based on names (verify and parse before use): {date_like[:10]}",
+    ]
+    return (
+        "Business-question analysis checklist:\\n"
+        "- Translate the goal into a measurable outcome and identify relevant rows.\\n"
+        "- For a decline or increase, compare equivalent periods where a valid time field exists; "
+        "show absolute and percentage change and check period completeness.\\n"
+        "- Separate volume, price/value, and mix effects only when columns support them.\\n"
+        "- For product, customer, region, or channel comparisons, show group sizes and rates "
+        "as well as totals when valid denominators exist.\\n"
+        "- For churn or conversion, define the outcome, calculate rates with valid denominators, "
+        "and inspect class balance and missing data.\\n"
+        "- Quantify the largest contributors before discussing possible explanations.\\n"
+        "- Do not infer causes from observational comparisons; distinguish facts, interpretations "
+        "and questions the dataset cannot answer.\\n"
+        "- If a metric or period is ambiguous, state the ambiguity instead of silently choosing one.\\n\\n"
+        + "\\n".join(candidates) + f"\\n\\nBusiness question: {goal}"
+    )
+
+
+
 def extract_code(text):
     m = re.search(r"```(?:python)?\n(.*?)```", text, re.DOTALL)
     return m.group(1).strip() if m else None
@@ -255,6 +296,11 @@ AGENT_SYSTEM = """You are a careful autonomous data analyst working on DataFrame
 Base every finding on values returned by executed code. Never invent evidence or imply causation
 from correlation. Check relevant assumptions, missing values and group sizes before recommending
 actions. If the data cannot answer the goal, say so clearly.
+Use the supplied business-question checklist to choose a measurable outcome and sensible analysis
+sequence. For time comparisons, verify date parsing, period completeness and like-for-like windows.
+For group comparisons, show group sizes and rates as well as totals when denominators are available.
+For declines, identify the largest quantified contributors before discussing possible explanations.
+Do not treat column-name guesses as confirmed business definitions.
 Each turn do exactly ONE of:
 1. Output ONE ```python block to run next (use print() to see values).
 2. When you have enough evidence, output a report starting with the line FINAL: followed by Markdown
@@ -488,7 +534,8 @@ def agent_tab(df):
     if not (st.button("Run deep analysis") and goal):
         return
     ns = {"df": df.copy(), "pd": pd, "np": np, "plt": plt}
-    messages = [{"role": "user", "content": f"Dataset profile:\n{dataset_analysis_context(df)}\n\nGoal: {goal}"}]
+    messages = [{"role": "user", "content": f"Dataset profile:\n{dataset_analysis_context(df)}\n\n"
+                f"{business_analysis_guidance(df, goal)}"}]
     report = None
     evidence = []
     for step in range(1, MAX_AGENT_STEPS + 1):
