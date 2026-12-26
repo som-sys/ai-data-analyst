@@ -2,6 +2,7 @@
 import ast
 import builtins
 import contextlib
+from datetime import datetime
 import html
 import io
 import re
@@ -21,6 +22,7 @@ MAX_RETRIES = 3          # retries when generated code fails
 MAX_AGENT_STEPS = 6
 CODE_TIMEOUT = 10        # seconds per code run
 MAX_ROWS = 100_000
+MAX_DATASETS = 5        # datasets kept in the dashboard per session
 
 
 class LLMError(Exception):
@@ -241,6 +243,31 @@ CSS = """
 [data-testid="stChatMessage"] {border-radius: 16px;}
 section[data-testid="stSidebar"] {border-right: 1px solid rgba(124,92,255,.2);}
 @media (max-width: 640px) {.hero h1 {font-size: 2.1rem;}}
+
+/* ---- Background ---- */
+.stApp {
+  background:
+    radial-gradient(900px 520px at 8% -10%, rgba(124,92,255,.30), transparent 60%),
+    radial-gradient(800px 520px at 96% 4%, rgba(56,189,248,.22), transparent 60%),
+    radial-gradient(700px 600px at 50% 112%, rgba(236,72,153,.14), transparent 60%),
+    #0b0e17;
+  background-attachment: fixed;
+}
+.stApp::before {  /* faint grid that fades out toward the edges */
+  content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 0;
+  background-image:
+    linear-gradient(rgba(255,255,255,.035) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255,255,255,.035) 1px, transparent 1px);
+  background-size: 46px 46px;
+  -webkit-mask-image: radial-gradient(ellipse at center, black 25%, transparent 75%);
+  mask-image: radial-gradient(ellipse at center, black 25%, transparent 75%);
+}
+[data-testid="stHeader"] {background: transparent;}
+section[data-testid="stSidebar"] {background: rgba(18,22,34,.72); backdrop-filter: blur(12px);}
+[data-testid="stBottom"] > div {background: linear-gradient(to top, rgba(11,14,23,.95), rgba(11,14,23,0));}
+[data-testid="stChatInput"] {border-radius: 16px;
+  box-shadow: 0 0 0 1px rgba(124,92,255,.45), 0 10px 34px rgba(124,92,255,.18);}
+.card {backdrop-filter: blur(8px);}
 </style>
 """
 
@@ -361,22 +388,181 @@ def agent_tab(df):
     st.download_button("Download report (.md)", report, file_name="analysis_report.md")
 
 
+# ---------------- Dataset library + dashboard ----------------
+def save_active():
+    """Store the active dataset's AI summary back into the library."""
+    lib, name = st.session_state.library, st.session_state.file_name
+    if name in lib:
+        lib[name]["summary"] = st.session_state.summary
+
+
+def activate(name):
+    rec = st.session_state.library[name]
+    st.session_state.df = rec["df"]
+    st.session_state.file_name = name
+    st.session_state.history = rec["history"]  # same list object, so new questions are tracked
+    st.session_state.summary = rec["summary"]
+
+
+def open_dataset(name):
+    save_active()
+    activate(name)
+
+
+def register_dataset(name, df):
+    save_active()
+    lib = st.session_state.library
+    if name in lib:  # same file name uploaded again: refresh data, keep history
+        lib[name]["df"] = df
+    else:
+        lib[name] = {"df": df, "added": datetime.now().strftime("%d %b, %H:%M"),
+                     "history": [], "summary": None}
+    while len(lib) > MAX_DATASETS:  # drop the oldest dataset that is not the new one
+        del lib[next(k for k in lib if k != name)]
+    activate(name)
+
+
+def dashboard_tab(df):
+    lib = st.session_state.library
+    active = st.session_state.file_name
+    all_q = [(n, h) for n, r in lib.items() for h in r["history"]]
+    total = len(all_q)
+    ok = sum(1 for _, h in all_q if not h["error"])
+
+    c1, c2, c3, c4 = st.columns(4)
+    c1.metric("Datasets", len(lib))
+    c2.metric("Questions asked", total)
+    c3.metric("Answered OK", f"{ok / total:.0%}" if total else "n/a")
+    if st.session_state.get("user_key"):
+        c4.metric("AI calls", "Own key")
+    else:
+        c4.metric("Demo AI calls", f"{st.session_state.get('calls', 0)}/{MAX_FREE_CALLS}")
+
+    st.subheader("Your datasets")
+    for name, rec in reversed(list(lib.items())):  # newest first
+        with st.container(border=True):
+            left, right = st.columns([5, 1.3])
+            tag = "  ·  🟣 active" if name == active else ""
+            left.markdown(f"**{name}**{tag}")
+            left.caption(f"{len(rec['df']):,} rows × {len(rec['df'].columns)} columns  ·  "
+                         f"added {rec['added']}  ·  {len(rec['history'])} questions")
+            if name != active:
+                right.button("Open", key=f"open_{name}", on_click=open_dataset, args=(name,),
+                             use_container_width=True)
+
+    if total:
+        st.subheader("Question history")
+        table = pd.DataFrame([{"Dataset": n, "Question": h["q"],
+                               "Status": "✅ answered" if not h["error"] else "⚠️ failed"}
+                              for n, h in all_q])
+        st.dataframe(table, use_container_width=True, hide_index=True)
+        st.download_button("⬇️ Download history (.csv)", table.to_csv(index=False),
+                           file_name="analysis_history.csv", mime="text/csv")
+        st.caption("Questions per dataset")
+        st.bar_chart(pd.Series({n: len(r["history"]) for n, r in lib.items()}))
+    else:
+        st.info("Questions you ask in the Chat tab will be listed here.")
+    st.caption(f"Session only: closing or refreshing the page clears this dashboard. "
+               f"Up to {MAX_DATASETS} datasets are kept; the oldest is dropped first.")
+
+
+# ---------------- API key explainer (first screen) ----------------
+def provider_name():
+    return "Google Gemini" if PROVIDER == "gemini" else "Anthropic Claude"
+
+
+def continue_demo():
+    st.session_state.intro_done = True
+
+
+def continue_own():
+    key = (st.session_state.get("intro_key") or "").strip()
+    if key:
+        st.session_state["user_key"] = key
+        st.session_state.intro_err = False
+        st.session_state.intro_done = True
+    else:
+        st.session_state.intro_err = True
+
+
+def intro_page():
+    prov = provider_name()
+    demo_ok = bool(secret("GEMINI_API_KEY" if PROVIDER == "gemini" else "ANTHROPIC_API_KEY"))
+    st.markdown('<div class="hero"><h1 class="grad">🔑 Before you start</h1>'
+                '<p>How the API key works in this app, in plain English.</p></div>',
+                unsafe_allow_html=True)
+    st.markdown(f"""<div class="cards">
+<div class="card"><h3>🤔 What is an API key?</h3><p>A password-like code that lets this app ask an AI model
+({prov}) to write analysis code and summaries for you. Without a key, the AI part cannot run.</p></div>
+<div class="card"><h3>🎟️ Two ways to use the app</h3><p><b>Free demo:</b> uses the app owner's key, limited to
+{MAX_FREE_CALLS} AI calls per visit.<br><b>Your own key:</b> no app limit; usage is counted on your own {prov} account.</p></div>
+<div class="card"><h3>🔒 What happens to your key</h3><p>It is only used to send your requests to {prov}. It is kept in this
+session's memory and this app does not save it to a file or database. Closing the page ends the session.</p></div>
+</div>""", unsafe_allow_html=True)
+
+    with st.container(border=True):
+        st.markdown("**📤 What gets sent to the AI**")
+        st.markdown(
+            "- Your questions and analysis goals\n"
+            "- Column names, data types and missing-value counts\n"
+            "- The first 5 rows of your file and summary statistics\n"
+            "- The (trimmed) results of the code the AI runs\n\n"
+            "Your **full file is never sent** to the AI. It is processed by pandas on the app's server "
+            "and held in memory only during your session. Even so, **don't upload sensitive data.**")
+
+    st.subheader("Choose how to continue")
+    left, right = st.columns(2)
+    with left.container(border=True):
+        st.markdown("#### 🎟️ Free demo")
+        if demo_ok:
+            st.caption(f"{MAX_FREE_CALLS} AI calls, no key needed.")
+            st.button("Start with the demo", on_click=continue_demo, key="go_demo",
+                      use_container_width=True)
+        else:
+            st.warning("The demo key is not configured on this deployment. Use your own key.")
+    with right.container(border=True):
+        st.markdown("#### 🔑 Use my own key")
+        st.text_input(f"{prov} API key", type="password", key="intro_key",
+                      placeholder="Paste your key here", label_visibility="collapsed")
+        st.caption("Tip: create a separate key for this app that you can delete afterwards.")
+        st.button("Continue with my key", on_click=continue_own, key="go_own",
+                  use_container_width=True)
+        if st.session_state.get("intro_err"):
+            st.error("Please paste a key first, or choose the free demo.")
+
+
+def key_faq():
+    st.markdown(
+        f"- Used only to send your requests to {provider_name()}.\n"
+        "- Kept in this session's memory. This app does not save it to a file or database.\n"
+        f"- Free demo = {MAX_FREE_CALLS} AI calls on the app owner's key.\n"
+        "- Tip: use a key you can delete later.\n"
+        "- Your full file is never sent to the AI, only column info, 5 sample rows, "
+        "summary stats and your questions.")
+
+
 # ---------------- Main ----------------
 def clear_chat():
-    st.session_state.history = []
+    st.session_state.history.clear()
 
 
 def main():
     st.set_page_config(page_title="AI Data Analyst", page_icon="📊", layout="wide",
                        initial_sidebar_state="expanded")
     st.markdown(CSS, unsafe_allow_html=True)
-    for k, v in (("history", []), ("df", None), ("file_name", None), ("summary", None)):
+    for k, v in (("history", []), ("df", None), ("file_name", None), ("summary", None), ("library", {})):
         st.session_state.setdefault(k, v)
+
+    if not st.session_state.get("intro_done"):
+        intro_page()  # explainer shown before the app
+        return
 
     with st.sidebar:
         st.markdown('<h2 class="grad">📊 AI Data Analyst</h2>', unsafe_allow_html=True)
         st.text_input("🔑 Your own API key (optional)", type="password", key="user_key",
-                      help="Leave empty to use the free demo quota. Your key is never stored.")
+                      help="Leave empty to use the free demo quota. Kept only in this session's memory.")
+        with st.expander("🔑 How is my API key used?"):
+            key_faq()
         if not st.session_state.get("user_key"):
             used = st.session_state.get("calls", 0)
             st.progress(min(used / MAX_FREE_CALLS, 1.0))
@@ -404,10 +590,7 @@ def main():
             if len(df) > MAX_ROWS:
                 df = df.sample(MAX_ROWS, random_state=0)
                 st.warning(f"Large file: using a random sample of {MAX_ROWS:,} rows.")
-            st.session_state.df = df
-            st.session_state.file_name = files[0].name
-            st.session_state.history = []
-            st.session_state.summary = None
+            register_dataset(files[0].name, df)
     if text:
         if st.session_state.df is None:
             st.warning("Attach a CSV first using the 📎 in the bar below.")
@@ -424,8 +607,8 @@ def main():
         f'<span class="badge">🧮 {len(df):,} rows</span>'
         f'<span class="badge">🏷️ {len(df.columns)} columns</span></div>', unsafe_allow_html=True)
 
-    tabs = st.tabs(["💬 Chat", "📋 Overview", "🔬 Deep analysis"])
-    for tab, fn in zip(tabs, (chat_tab, eda_tab, agent_tab)):
+    tabs = st.tabs(["💬 Chat", "📋 Overview", "🔬 Deep analysis", "📈 Dashboard"])
+    for tab, fn in zip(tabs, (chat_tab, eda_tab, agent_tab, dashboard_tab)):
         with tab:
             try:
                 fn(df)
