@@ -62,3 +62,37 @@ def test_format_result_for_context_limits_dataframe_rows():
 
     assert "showing up to 10 rows" in result
     assert "0" in result
+
+
+
+def test_dataset_analysis_context_includes_numeric_and_category_summaries():
+    import pandas as pd
+    from app import dataset_analysis_context
+
+    df = pd.DataFrame({
+        "revenue": [10, 20, 30],
+        "region": ["north", "south", "north"],
+    })
+    context = dataset_analysis_context(df)
+
+    assert "Numeric column summary" in context
+    assert "revenue" in context
+    assert "Most common categorical values" in context
+    assert "north" in context
+
+
+def test_analysis_evidence_contains_only_executed_step_details():
+    import pandas as pd
+    from app import format_analysis_evidence
+
+    evidence = [{
+        "intent": "Step 1",
+        "code": "result = df['revenue'].sum()",
+        "stdout": "Total: 60",
+        "result": 60,
+    }]
+    rendered = format_analysis_evidence(evidence)
+
+    assert "result = df['revenue'].sum()" in rendered
+    assert "Total: 60" in rendered
+    assert "60" in rendered
