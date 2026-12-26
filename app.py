@@ -561,6 +561,7 @@ def main():
     st.set_page_config(page_title="AI Data Analyst", layout="wide",
                        initial_sidebar_state="collapsed")
     st.markdown(CSS, unsafe_allow_html=True)
+    st.warning("Generated Python code runs inside the app process. The code checks and timeout are not a security sandbox. Do not expose this app to untrusted users or upload sensitive data.")
     for k, v in (("history", []), ("df", None), ("file_name", None), ("summary", None), ("library", {})):
         st.session_state.setdefault(k, v)
 
