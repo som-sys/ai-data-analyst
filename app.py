@@ -45,12 +45,12 @@ def ask_llm(system, messages, max_tokens=1500):
     own_key = st.session_state.get("user_key", "").strip()
     key = own_key or secret("GEMINI_API_KEY" if PROVIDER == "gemini" else "ANTHROPIC_API_KEY")
     if not key:
-        raise LLMError("I don't have an API key to work with yet. Tap 🔑 API key at the top right to add yours or use the free demo.")
+        raise LLMError("I don't have an API key to work with yet. Tap API key at the top right to add yours or use the free demo.")
     if not own_key:
         used = st.session_state.get("calls", 0)
         if used >= MAX_FREE_CALLS:
             raise LLMError(f"You've used all {MAX_FREE_CALLS} free demo calls for this visit. "
-                           "Add your own key with 🔑 API key at the top right to keep going.")
+                           "Add your own key with API key at the top right to keep going.")
         st.session_state.calls = used + 1
     try:
         if PROVIDER == "gemini":
@@ -291,15 +291,15 @@ div[role="dialog"] {border-radius: 20px; border: 1px solid rgba(124,92,255,.4);
 """
 
 WELCOME = """
-<div class="hero"><h1>📊 <span class="grad">AI Data Analyst</span></h1>
+<div class="hero"><h1><span class="grad">AI Data Analyst</span></h1>
 <p>Got a spreadsheet? Drop it in and just ask it questions.</p></div>
 <div class="cards">
-<div class="card"><h3>📋 Overview</h3><p>A quick look at your data: stats, gaps, charts and a plain-English summary.</p></div>
-<div class="card"><h3>💬 Ask your data</h3><p>Ask in everyday language. You get the answer, the chart and the code behind it.</p></div>
-<div class="card"><h3>🔬 Deep analysis</h3><p>For bigger questions, it plans a few steps, fixes its own slip-ups and writes a report.</p></div>
+<div class="card"><h3>Overview</h3><p>A quick look at your data: stats, gaps, charts and a plain-English summary.</p></div>
+<div class="card"><h3>Ask your data</h3><p>Ask in everyday language. You get the answer, the chart and the code behind it.</p></div>
+<div class="card"><h3>Deep analysis</h3><p>For bigger questions, it plans a few steps, fixes its own slip-ups and writes a report.</p></div>
 </div>
-<div class="hint">📎 Attach a CSV with the bar below to get started</div>
-<div class="hint" style="font-size:.85rem;opacity:.6;margin-top:.6rem;">🔒 Your file is read by an AI provider, so skip anything sensitive.</div>
+<div class="hint">Attach a CSV with the bar below to get started</div>
+<div class="hint" style="font-size:.85rem;opacity:.6;margin-top:.6rem;">Your file is read by an AI provider, so skip anything sensitive.</div>
 """
 
 
@@ -442,7 +442,7 @@ def register_dataset(name, df):
     activate(name)
 
 
-@st.dialog("🕘 Recent activity", width="large")
+@st.dialog("Recent activity", width="large")
 def recent_window():
     lib = st.session_state.library
     if not lib:
@@ -466,7 +466,7 @@ def recent_window():
     for name, rec in reversed(list(lib.items())):  # newest first
         with st.container(border=True):
             left, right = st.columns([5, 1.6])
-            tag = "  ·  🟣 open now" if name == active else ""
+            tag = "  ·  open now" if name == active else ""
             left.markdown(f"**{name}**{tag}")
             left.caption(f"{len(rec['df']):,} rows × {len(rec['df'].columns)} columns  ·  "
                          f"added {rec['added']}  ·  {len(rec['history'])} questions")
@@ -477,10 +477,10 @@ def recent_window():
     if total:
         st.subheader("Questions you've asked")
         table = pd.DataFrame([{"Dataset": n, "Question": h["q"],
-                               "Result": "✅ answered" if not h["error"] else "⚠️ didn't work"}
+                               "Result": "answered" if not h["error"] else "didn't work"}
                               for n, h in all_q])
         st.dataframe(table, use_container_width=True, hide_index=True)
-        st.download_button("⬇️ Save this list (.csv)", table.to_csv(index=False),
+        st.download_button("Save this list (.csv)", table.to_csv(index=False),
                            file_name="analysis_history.csv", mime="text/csv")
         st.caption("Questions per dataset")
         st.bar_chart(pd.Series({n: len(r["history"]) for n, r in lib.items()}))
@@ -495,7 +495,7 @@ def provider_name():
     return "Google Gemini" if PROVIDER == "gemini" else "Anthropic Claude"
 
 
-@st.dialog("🔑 About your API key", width="large")
+@st.dialog("About your API key", width="large")
 def key_window():
     prov = provider_name()
     own = bool(st.session_state.get("user_key"))
@@ -511,8 +511,8 @@ def key_window():
         f"**So what's an API key?** Think of it as a password that lets this app ask {prov} to write "
         "code and summaries for you. No key, no AI answers.\n\n"
         "**Two ways to use the app**\n"
-        f"- 🎟️ **Free demo:** the app's owner covers it, up to {MAX_FREE_CALLS} AI calls per visit.\n"
-        f"- 🔑 **Your own key:** no limit from this app. Usage counts on your own {prov} account.\n\n"
+        f"- **Free demo:** the app's owner covers it, up to {MAX_FREE_CALLS} AI calls per visit.\n"
+        f"- **Your own key:** no limit from this app. Usage counts on your own {prov} account.\n\n"
         f"**What happens to your key?** It's only used to send your requests to {prov}. It stays in this "
         "session's memory, and the app never writes it to a file or database. Close the page and it's gone.")
     with st.expander("What actually gets sent to the AI?"):
@@ -544,12 +544,12 @@ def key_window():
 def floating_buttons():
     """Two small pill buttons pinned to the top right. Each opens a floating window."""
     with st.container(key="floatbar"):
-        if st.button("🔑 API key", key="fab_key"):
+        if st.button("API key", key="fab_key"):
             key_window()
-        if st.button("🕘 Recent", key="fab_recent"):
+        if st.button("Recent", key="fab_recent"):
             recent_window()
         if st.session_state.get("df") is not None:
-            st.button("🧹 New chat", key="fab_clear", on_click=clear_chat)
+            st.button("New chat", key="fab_clear", on_click=clear_chat)
 
 
 # ---------------- Main ----------------
@@ -558,7 +558,7 @@ def clear_chat():
 
 
 def main():
-    st.set_page_config(page_title="AI Data Analyst", page_icon="📊", layout="wide",
+    st.set_page_config(page_title="AI Data Analyst", layout="wide",
                        initial_sidebar_state="collapsed")
     st.markdown(CSS, unsafe_allow_html=True)
     for k, v in (("history", []), ("df", None), ("file_name", None), ("summary", None), ("library", {})):
@@ -571,7 +571,7 @@ def main():
 
     # Bottom bar: question box + CSV attach (needs Streamlit >= 1.43)
     try:
-        prompt = st.chat_input("Ask anything about your data, or attach a CSV 📎",
+        prompt = st.chat_input("Ask anything about your data, or attach a CSV",
                                accept_file=True, file_type=["csv"])
         files, text = (prompt["files"], (prompt["text"] or "").strip()) if prompt else ([], "")
     except TypeError:  # older Streamlit: fall back to a plain upload box
@@ -591,7 +591,7 @@ def main():
             register_dataset(files[0].name, df)
     if text:
         if st.session_state.df is None:
-            st.warning("I need a CSV to work with first. Tap the 📎 in the bar below to attach one.")
+            st.warning("I need a CSV to work with first. Use the attach button in the bar below to add one.")
         else:
             st.session_state.pending_q = text
 
@@ -601,11 +601,11 @@ def main():
         return
 
     st.markdown(
-        f'<div class="badges"><span class="badge">📄 {html.escape(str(st.session_state.file_name))}</span>'
-        f'<span class="badge">🧮 {len(df):,} rows</span>'
-        f'<span class="badge">🏷️ {len(df.columns)} columns</span></div>', unsafe_allow_html=True)
+        f'<div class="badges"><span class="badge">{html.escape(str(st.session_state.file_name))}</span>'
+        f'<span class="badge">{len(df):,} rows</span>'
+        f'<span class="badge">{len(df.columns)} columns</span></div>', unsafe_allow_html=True)
 
-    tabs = st.tabs(["💬 Chat", "📋 Overview", "🔬 Deep analysis"])
+    tabs = st.tabs(["Chat", "Overview", "Deep analysis"])
     for tab, fn in zip(tabs, (chat_tab, eda_tab, agent_tab)):
         with tab:
             try:

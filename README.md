@@ -1,4 +1,4 @@
-# 📊 AI Data Analyst
+# AI Data Analyst
 
 I built this to answer a simple question: what if you could just *talk* to a spreadsheet?
 
