@@ -1,28 +1,40 @@
 # 📊 AI Data Analyst
 
-Upload a CSV, then:
-- **Overview:** automatic EDA (stats, missing values, charts) + AI summary
-- **Ask your data:** plain-English questions; the LLM writes pandas code, runs it, shows the answer, chart and code (auto-retries on errors)
-- **Deep analysis:** a multi-step agent that plans, runs code, self-corrects and writes a downloadable report
+I built this to answer a simple question: what if you could just *talk* to a spreadsheet?
 
-**Tech:** Python, pandas, matplotlib, Streamlit, Gemini/Claude API
+Upload a CSV and you can:
 
-**Live demo:** (add link)
+- **Get the lay of the land.** An instant overview with stats, missing values, charts and a plain-English summary.
+- **Ask questions in everyday language.** The AI writes the pandas code, the app runs it, and you see the answer, any chart, and the code behind it. If the code breaks, it reads the error and tries again (up to 3 times).
+- **Hand it a bigger problem.** The deep analysis agent plans several steps, runs them, fixes its own mistakes and writes you a report you can download.
+- **Pick up where you left off.** A floating "Recent" window lists the datasets and questions from your visit, lets you jump back to any of them, and exports the list as a CSV.
+- **Stay in control of your API key.** A floating "API key" window explains exactly how the key is used and what gets sent to the AI. You can use the free demo or bring your own key.
 
-## Run locally
+**Built with:** Python, pandas, matplotlib, Streamlit and the Gemini API (Claude works too).
+
+**Live demo:** (add your link)
+
+## Run it on your own computer
     pip install -r requirements.txt
-    mkdir -p .streamlit && cp .streamlit/secrets.toml.example .streamlit/secrets.toml   # then add your key
+    mkdir -p .streamlit        # then create .streamlit/secrets.toml (see below)
     streamlit run app.py
 
-## Design notes
-- Provider-agnostic: only `ask_llm()` touches the LLM API.
-- Generated code is validated (AST: no imports, no dunder access, no file/network helpers), run with restricted builtins and a timeout.
-- Demo quota per session; visitors can paste their own key.
+Your `secrets.toml` should look like this (never commit it):
 
-## Limitations
-- The code check is a defence-in-depth measure, not a full sandbox. A production system should run code in an isolated container.
-- Dataset schema and sample rows are sent to the LLM provider.
-- Accuracy depends on the model; see the evaluation section (add your results here).
+    PROVIDER = "gemini"
+    GEMINI_API_KEY = "your-key"
+    MODEL = "gemini-3.5-flash-lite"
+
+## How it works, briefly
+1. Only the column names, types, missing-value counts and 5 sample rows go to the AI. Never the whole file.
+2. The AI writes code, and pandas does the actual maths, so the numbers are exact.
+3. Before any generated code runs, it's checked for imports, file or network access and sneaky tricks, then run with a 10 second timeout.
+4. Only one function (`ask_llm`) talks to the AI provider, so swapping providers means changing one place.
+
+## What it can't do (yet)
+- The code check is a safety net, not a true sandbox. For real production use I'd run generated code in an isolated container.
+- "Recent" only lasts for one visit. Keeping history between visits would need accounts and a database.
+- Accuracy depends on the model. I'm adding a benchmark to measure it. (Add your results here.)
 
 ## Screenshots
-(add here)
+(add yours here)
