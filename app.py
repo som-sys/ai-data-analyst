@@ -265,8 +265,16 @@ section[data-testid="stSidebar"] {border-right: 1px solid rgba(124,92,255,.2);}
 [data-testid="stHeader"] {background: transparent;}
 section[data-testid="stSidebar"] {background: rgba(18,22,34,.72); backdrop-filter: blur(12px);}
 [data-testid="stBottom"] > div {background: linear-gradient(to top, rgba(11,14,23,.95), rgba(11,14,23,0));}
-[data-testid="stChatInput"] {border-radius: 16px;
-  box-shadow: 0 0 0 1px rgba(124,92,255,.45), 0 10px 34px rgba(124,92,255,.18);}
+[data-testid="stSidebar"], [data-testid="stSidebarCollapsedControl"],
+[data-testid="collapsedControl"] {display: none !important;}
+[data-testid="stBottomBlockContainer"] {max-width: 620px; margin: 0 auto; padding-bottom: 1.4rem;}
+[data-testid="stChatInput"] {border-radius: 999px; border: none; min-height: 0;
+  background: rgba(21,26,40,.82); backdrop-filter: blur(10px);
+  box-shadow: 0 0 0 1px rgba(124,92,255,.4), 0 8px 28px rgba(124,92,255,.16);
+  transition: box-shadow .2s ease;}
+[data-testid="stChatInput"]:focus-within {
+  box-shadow: 0 0 0 1.5px rgba(124,92,255,.85), 0 8px 32px rgba(124,92,255,.3);}
+[data-testid="stChatInput"] textarea {font-size: .95rem;}
 .card {backdrop-filter: blur(8px);}
 
 /* ---- Floating buttons (top right) and floating windows ---- */
@@ -283,7 +291,7 @@ div[role="dialog"] {border-radius: 20px; border: 1px solid rgba(124,92,255,.4);
 """
 
 WELCOME = """
-<div class="hero"><h1 class="grad">📊 AI Data Analyst</h1>
+<div class="hero"><h1>📊 <span class="grad">AI Data Analyst</span></h1>
 <p>Got a spreadsheet? Drop it in and just ask it questions.</p></div>
 <div class="cards">
 <div class="card"><h3>📋 Overview</h3><p>A quick look at your data: stats, gaps, charts and a plain-English summary.</p></div>
@@ -291,6 +299,7 @@ WELCOME = """
 <div class="card"><h3>🔬 Deep analysis</h3><p>For bigger questions, it plans a few steps, fixes its own slip-ups and writes a report.</p></div>
 </div>
 <div class="hint">📎 Attach a CSV with the bar below to get started</div>
+<div class="hint" style="font-size:.85rem;opacity:.6;margin-top:.6rem;">🔒 Your file is read by an AI provider, so skip anything sensitive.</div>
 """
 
 
@@ -539,6 +548,8 @@ def floating_buttons():
             key_window()
         if st.button("🕘 Recent", key="fab_recent"):
             recent_window()
+        if st.session_state.get("df") is not None:
+            st.button("🧹 New chat", key="fab_clear", on_click=clear_chat)
 
 
 # ---------------- Main ----------------
@@ -548,7 +559,7 @@ def clear_chat():
 
 def main():
     st.set_page_config(page_title="AI Data Analyst", page_icon="📊", layout="wide",
-                       initial_sidebar_state="expanded")
+                       initial_sidebar_state="collapsed")
     st.markdown(CSS, unsafe_allow_html=True)
     for k, v in (("history", []), ("df", None), ("file_name", None), ("summary", None), ("library", {})):
         st.session_state.setdefault(k, v)
@@ -558,25 +569,13 @@ def main():
         st.session_state.seen_key_window = True
         key_window()
 
-    with st.sidebar:
-        st.markdown('<h2 class="grad">📊 AI Data Analyst</h2>', unsafe_allow_html=True)
-        if st.session_state.get("user_key"):
-            st.success("Using your own API key")
-        else:
-            used = st.session_state.get("calls", 0)
-            st.progress(min(used / MAX_FREE_CALLS, 1.0))
-            st.caption(f"Free demo calls used: {used} of {MAX_FREE_CALLS}")
-        if st.session_state.df is not None:
-            st.button("🧹 Start a fresh chat", on_click=clear_chat, use_container_width=True)
-        st.caption("🔒 Whatever you upload gets read by an AI provider, so skip anything sensitive.")
-
     # Bottom bar: question box + CSV attach (needs Streamlit >= 1.43)
     try:
         prompt = st.chat_input("Ask anything about your data, or attach a CSV 📎",
                                accept_file=True, file_type=["csv"])
         files, text = (prompt["files"], (prompt["text"] or "").strip()) if prompt else ([], "")
-    except TypeError:  # older Streamlit: fall back to a sidebar upload
-        up = st.sidebar.file_uploader("Upload a CSV", type="csv")
+    except TypeError:  # older Streamlit: fall back to a plain upload box
+        up = st.file_uploader("Upload a CSV", type="csv")
         files = [up] if up and up.name != st.session_state.file_name else []
         t = st.chat_input("Ask anything about your data")
         text = (t or "").strip()
