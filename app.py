@@ -258,20 +258,20 @@ def business_analysis_guidance(df, goal):
         f"Possible time columns based on names (verify and parse before use): {date_like[:10]}",
     ]
     return (
-        "Business-question analysis checklist:\\n"
-        "- Translate the goal into a measurable outcome and identify relevant rows.\\n"
+        "Business-question analysis checklist:\n"
+        "- Translate the goal into a measurable outcome and identify relevant rows.\n"
         "- For a decline or increase, compare equivalent periods where a valid time field exists; "
-        "show absolute and percentage change and check period completeness.\\n"
-        "- Separate volume, price/value, and mix effects only when columns support them.\\n"
+        "show absolute and percentage change and check period completeness.\n"
+        "- Separate volume, price/value, and mix effects only when columns support them.\n"
         "- For product, customer, region, or channel comparisons, show group sizes and rates "
-        "as well as totals when valid denominators exist.\\n"
+        "as well as totals when valid denominators exist.\n"
         "- For churn or conversion, define the outcome, calculate rates with valid denominators, "
-        "and inspect class balance and missing data.\\n"
-        "- Quantify the largest contributors before discussing possible explanations.\\n"
+        "and inspect class balance and missing data.\n"
+        "- Quantify the largest contributors before discussing possible explanations.\n"
         "- Do not infer causes from observational comparisons; distinguish facts, interpretations "
-        "and questions the dataset cannot answer.\\n"
-        "- If a metric or period is ambiguous, state the ambiguity instead of silently choosing one.\\n\\n"
-        + "\\n".join(candidates) + f"\\n\\nBusiness question: {goal}"
+        "and questions the dataset cannot answer.\n"
+        "- If a metric or period is ambiguous, state the ambiguity instead of silently choosing one.\n\n"
+        + "\n".join(candidates) + f"\n\nBusiness question: {goal}"
     )
 
 
