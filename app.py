@@ -164,6 +164,39 @@ def schema_text(df):
     return "\n".join(lines)
 
 
+def dataset_analysis_context(df):
+    """Add compact descriptive statistics to help the analyst choose sound next steps."""
+    sections = [schema_text(df)]
+    numeric = df.select_dtypes(include="number")
+    if not numeric.empty:
+        sections.append("Numeric column summary (count, mean, std, min, quartiles, max):\n"
+                        + numeric.describe().T.round(3).to_string()[:5000])
+    categorical = df.select_dtypes(include=["object", "category", "bool"])
+    if not categorical.empty:
+        category_notes = []
+        for column in list(categorical.columns)[:20]:
+            counts = categorical[column].value_counts(dropna=False).head(5)
+            category_notes.append(f"{column}: {counts.to_dict()}")
+        sections.append("Most common categorical values (top 5 per column):\n"
+                        + "\n".join(category_notes))
+    return "\n\n".join(sections)
+
+
+def format_analysis_evidence(evidence):
+    """Render executed analysis steps for a grounded final report."""
+    if not evidence:
+        return "No analysis code completed successfully."
+    blocks = []
+    for index, item in enumerate(evidence, start=1):
+        blocks.append(
+            f"Step {index} question/intent: {item['intent']}\n"
+            f"Executed code:\n{item['code'][:1800]}\n"
+            f"Printed output:\n{item['stdout'][:2500]}\n"
+            f"Returned result:\n{format_result_for_context(item['result'], limit=1800)}"
+        )
+    return "\n\n".join(blocks)
+
+
 def format_result_for_context(value, limit=1800):
     """Convert a previous result into a bounded, readable conversation note."""
     if isinstance(value, pd.DataFrame):
@@ -227,6 +260,21 @@ Each turn do exactly ONE of:
 2. When you have enough evidence, output a report starting with the line FINAL: followed by Markdown
    with key findings, supporting numbers, caveats and practical recommendations.
 Take small steps and fix errors you see."""
+
+
+REPORT_SYSTEM = """You write concise, evidence-led data analysis reports for business readers.
+Use only the dataset profile and executed analysis evidence supplied by the user. Do not add
+statistics, causes, trends, or recommendations that are not supported by that evidence.
+Separate observed facts from interpretations. Explain that correlation does not establish causation.
+If evidence is incomplete or inconclusive, say so plainly. Do not claim an analysis was performed
+unless its executed output is included. Return Markdown with these sections:
+## Objective
+## Key findings
+## What the evidence supports
+## Limitations and data-quality caveats
+## Practical next steps
+Use concrete figures and column names wherever available. If no reliable finding was established,
+say that rather than filling the report with generic advice."""
 
 
 # ---------------- Tabs ----------------
@@ -440,8 +488,9 @@ def agent_tab(df):
     if not (st.button("Run deep analysis") and goal):
         return
     ns = {"df": df.copy(), "pd": pd, "np": np, "plt": plt}
-    messages = [{"role": "user", "content": f"Data:\n{schema_text(df)}\n\nGoal: {goal}"}]
+    messages = [{"role": "user", "content": f"Dataset profile:\n{dataset_analysis_context(df)}\n\nGoal: {goal}"}]
     report = None
+    evidence = []
     for step in range(1, MAX_AGENT_STEPS + 1):
         with st.spinner(f"Step {step}..."):
             reply = ask_llm(AGENT_SYSTEM, messages)
@@ -454,6 +503,9 @@ def agent_tab(df):
                          {"role": "user", "content": "Reply with a python block or FINAL: report."}]
             continue
         stdout, result, pngs, err = run_code(code, ns)
+        if not err:
+            evidence.append({"intent": f"Step {step}", "code": code,
+                             "stdout": stdout, "result": result})
         with st.expander(f"Step {step}", expanded=True):
             st.code(code, language="python")
             st.error(err) if err else show_output(stdout, result, pngs)
@@ -462,6 +514,17 @@ def agent_tab(df):
     if report is None:
         messages.append({"role": "user", "content": "Out of steps. Write the FINAL: report now."})
         report = ask_llm(AGENT_SYSTEM, messages).replace("FINAL:", "").strip()
+
+    evidence_text = format_analysis_evidence(evidence)
+    report_input = (
+        f"Analysis goal:\n{goal}\n\nDataset profile:\n{dataset_analysis_context(df)}"
+        f"\n\nExecuted evidence:\n{evidence_text}"
+        f"\n\nAgent's draft report (treat as a draft, not as evidence):\n{report}"
+    )
+    try:
+        report = ask_llm(REPORT_SYSTEM, [{"role": "user", "content": report_input}])
+    except LLMError as e:
+        st.warning(f"Could not run the final evidence review, so showing the draft report. {e}")
     st.subheader("Your report")
     st.markdown(report)
     st.download_button("Save the report (.md)", report, file_name="analysis_report.md")
