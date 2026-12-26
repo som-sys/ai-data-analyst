@@ -143,11 +143,63 @@ def show_output(stdout, result, pngs):
 
 # ---------------- Prompts ----------------
 def schema_text(df):
-    lines = [f"Rows: {len(df)}, Columns: {len(df.columns)}", "Columns:"]
+    """Build a compact, factual dataset description for the analysis model."""
+    duplicate_rows = int(df.duplicated().sum())
+    lines = [
+        f"Rows: {len(df)}, Columns: {len(df.columns)}",
+        f"Duplicate rows: {duplicate_rows}",
+        "Columns (name, dtype, missing count, missing %, distinct values):",
+    ]
     for c in list(df.columns)[:80]:
-        lines.append(f"- {c} ({df[c].dtype}), missing={int(df[c].isna().sum())}")
+        missing = int(df[c].isna().sum())
+        unique = int(df[c].nunique(dropna=True))
+        missing_pct = (missing / len(df) * 100) if len(df) else 0
+        lines.append(
+            f"- {c} ({df[c].dtype}), missing={missing} ({missing_pct:.1f}%), "
+            f"distinct={unique}"
+        )
+    if len(df.columns) > 80:
+        lines.append(f"... {len(df.columns) - 80} additional columns omitted")
     lines.append("\nFirst 5 rows:\n" + df.head().to_string(max_cols=20, max_colwidth=30))
     return "\n".join(lines)
+
+
+def format_result_for_context(value, limit=1800):
+    """Convert a previous result into a bounded, readable conversation note."""
+    if isinstance(value, pd.DataFrame):
+        rendered = value.head(10).to_string(max_cols=12, max_colwidth=40)
+        suffix = f"\n[{len(value)} rows × {len(value.columns)} columns; showing up to 10 rows]"
+    elif isinstance(value, pd.Series):
+        rendered = value.head(12).to_string()
+        suffix = f"\n[{len(value)} values; showing up to 12]"
+    elif value is None:
+        return "No structured result was returned."
+    else:
+        rendered, suffix = str(value), ""
+    was_truncated = len(rendered) > limit
+    rendered = rendered[:limit]
+    if was_truncated:
+        rendered += "…"
+    return rendered + suffix
+
+
+def chat_context_messages(df, question, history, recent_turns=5):
+    """Include recent successful analyses so follow-up questions have context."""
+    notes = []
+    for item in history[-recent_turns:]:
+        if item.get("error"):
+            continue
+        notes.append(
+            f"Earlier question: {item.get('q', '')}\n"
+            f"Earlier result: {format_result_for_context(item.get('result'))}\n"
+            f"Earlier printed output: {str(item.get('stdout', ''))[:800]}"
+        )
+    context = (
+        "Dataset information:\n" + schema_text(df)
+        + ("\n\nRecent analysis in this chat:\n" + "\n\n".join(notes) if notes else "")
+        + "\n\nCurrent question: " + question
+    )
+    return [{"role": "user", "content": context}]
 
 
 def extract_code(text):
@@ -155,18 +207,25 @@ def extract_code(text):
     return m.group(1).strip() if m else None
 
 
-ASK_SYSTEM = """You are a data analyst. A pandas DataFrame `df` is already loaded; pd, np and plt
-(matplotlib.pyplot) are available. Write Python code that answers the user's question.
+ASK_SYSTEM = """You are a careful, practical data analyst. A pandas DataFrame `df` is already loaded;
+pd, np and plt (matplotlib.pyplot) are available. Write Python code that answers the user's current
+question using the supplied dataset information and recent conversation as context.
+Use earlier findings when the user asks a follow-up, but recompute anything that needs verification
+from the current DataFrame. Do not invent columns, values, trends or explanations. Distinguish
+correlation from causation and state limitations when the data cannot support a conclusion.
 Rules: reply with ONE ```python block only. NO imports. No file, network or system access.
 Store the final answer in a variable named `result` (number, string, Series or DataFrame).
 If a chart helps, draw it with plt (never call plt.show() or savefig)."""
 
-AGENT_SYSTEM = """You are an autonomous data analyst agent working on DataFrame `df`
+AGENT_SYSTEM = """You are a careful autonomous data analyst working on DataFrame `df`
 (pd, np, plt available; variables persist between steps; NO imports; no file/network access).
+Base every finding on values returned by executed code. Never invent evidence or imply causation
+from correlation. Check relevant assumptions, missing values and group sizes before recommending
+actions. If the data cannot answer the goal, say so clearly.
 Each turn do exactly ONE of:
-1. Output ONE ```python block to run next (use print() to see values). You will get the output or error.
+1. Output ONE ```python block to run next (use print() to see values).
 2. When you have enough evidence, output a report starting with the line FINAL: followed by Markdown
-   with key findings, supporting numbers and recommendations.
+   with key findings, supporting numbers, caveats and practical recommendations.
 Take small steps and fix errors you see."""
 
 
@@ -350,7 +409,7 @@ def chat_tab(df):
     with st.chat_message("user"):
         st.write(q)
     with st.chat_message("assistant"):
-        messages = [{"role": "user", "content": f"Data:\n{schema_text(df)}\n\nQuestion: {q}"}]
+        messages = chat_context_messages(df, q, st.session_state.history)
         code, stdout, result, pngs, err = "", "", None, [], None
         for attempt in range(MAX_RETRIES):
             with st.spinner(f"Working on it (try {attempt + 1})..."):
