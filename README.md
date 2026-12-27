@@ -1,5 +1,14 @@
 # Ask your CSV
 
+![Sales by region from the demo](results.png)
+
+South leads West by ₹6,800 in the sample. Each region has two rows, so comparing average sales gives the same ranking here.
+
+```mermaid
+flowchart LR
+  A[Sample or CSV] --> B[Validate input] --> C[Match supported question] --> D[Aggregate with pandas] --> E[Chart and text report]
+```
+
 [Open the live demo](https://ai-data-analyst-rgew2zqyzzo5ngdx5mm3ze.streamlit.app/) and try a question with the sample sales data. You don't need an account or an API key.
 
 | Try this | What you'll see |
