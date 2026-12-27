@@ -13,6 +13,8 @@ flowchart LR
 
 | Try this | What you'll see |
 | --- | --- |
+| Which region had the highest total sales? | All regions ranked from highest to lowest. |
+| How many rows per product? | Four rows for each drink. |
 | Total Sales by Region | South comes first with ₹42,200. |
 | Average Sales by Product | Coffee averages ₹21,000 per row and tea averages ₹14,625. |
 | Count rows | The sample contains eight records. |

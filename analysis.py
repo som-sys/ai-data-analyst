@@ -36,6 +36,13 @@ OPS = {"total": "sum", "sum": "sum", "average": "mean", "mean": "mean",
 def answer(data, question):
     q = question.strip().rstrip("?").casefold()
     q = re.sub(r"^(?:show |what is (?:the )?)", "", q)
+    q = re.sub(r"^how many rows(?: are there)?(?= |$)", "count rows", q)
+    q = re.sub(r" (?:for each|per) ", " by ", q)
+    direction = "highest"
+    ranked = re.fullmatch(r"which (.+?) (?:had|has) the (highest|lowest) (total|average) (.+)", q)
+    if ranked:
+        category, direction, aggregate, metric = ranked.groups()
+        q = f"{aggregate} {metric} by {category}"
     measure, _, group = q.partition(" by ")
     names = {x.casefold(): x for x in data}
     key = names.get(group)
@@ -55,6 +62,6 @@ def answer(data, question):
         return pd.DataFrame({"Group": ["All rows"], "Value": [result]})
     if len(result) > 100:
         raise ValueError
-    result = result.sort_values(ascending=False)
+    result = result.sort_values(ascending=direction == "lowest")
     return pd.DataFrame({"Group": [str(x) if pd.notna(x) else "(missing)" for x in result.index],
                          "Value": result.to_numpy()})

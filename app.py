@@ -42,7 +42,7 @@ with st.expander("Preview and column quality"):
 default = "Total Sales by Region" if file is None else "Count rows"
 with st.form("query"):
     query = st.text_input("Ask a question", default, max_chars=160)
-    st.caption("Try “Average Sales by Product” or “Count rows”. Use total, average, median, "
+    st.caption("Try “Which region had the highest total sales?” or “How many rows per product?”. Use total, average, median, "
                "minimum or maximum with a numeric column. Add “by” and a column to compare groups.")
     st.form_submit_button("Analyze", type="primary")
 try:

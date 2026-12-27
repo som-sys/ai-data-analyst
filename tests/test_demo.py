@@ -27,3 +27,12 @@ def test_ui():
     ui.button[0].click().run()
     assert ui.dataframe[-1].value.Value.iloc[0] == 8
 
+
+
+def test_rank_and_count():
+    data = read_csv(b"Region,Sales\nEast,5\nWest,7\nEast,1")
+    assert answer(data, "Which region had the highest total sales?").Group.iloc[0] == "West"
+    assert answer(data, "Which region has the lowest average sales?").Value.iloc[0] == 3
+    assert answer(data, "How many rows per region?").Value.tolist() == [2, 1]
+    with pytest.raises(ValueError):
+        answer(data, "Which region had the highest total sales last week?")
