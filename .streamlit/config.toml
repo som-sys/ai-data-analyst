@@ -7,4 +7,7 @@ textColor = "#e8eaf0"
 font = "sans serif"
 
 [server]
-maxUploadSize = 10
+maxUploadSize = 1
+
+[client]
+showErrorDetails = "none"

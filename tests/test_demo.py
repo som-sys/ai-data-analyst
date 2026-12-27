@@ -1,0 +1,29 @@
+import pytest
+from streamlit.testing.v1 import AppTest
+from analysis import read_csv, answer
+
+
+@pytest.mark.parametrize("raw", [b"", b"A,a\n1,2", b"x,y\n3", b"a\n" + b"x"*257,
+                                  b"x\n"+b"1\n"*5001, b"\xff", b"A"*1000001])
+def test_limits(raw):
+    with pytest.raises(ValueError):
+        read_csv(raw)
+
+
+def test_questions():
+    df = read_csv(b"City,Sales\nA,2\nA,4\nB,9")
+    assert answer(df, "Average Sales by City").Value.tolist() == [9, 3]
+    assert answer(df, "Count rows").Value.iloc[0] == 3
+    for q in ["forecast tomorrow", "total City", "total Sales by Year"]:
+        with pytest.raises(ValueError):
+            answer(df, q)
+
+
+def test_ui():
+    ui = AppTest.from_file("../app.py").run(timeout=15)
+    assert not ui.exception
+    assert ui.dataframe[-1].value.Value.iloc[0] == 42200
+    ui.text_input[0].set_value("Count rows")
+    ui.button[0].click().run()
+    assert ui.dataframe[-1].value.Value.iloc[0] == 8
+

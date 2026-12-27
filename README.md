@@ -1,91 +1,15 @@
-# AI Data Analyst
+# Ask your CSV
 
-A Streamlit app for exploring CSV files with a little help from an AI model. Upload a dataset to get an overview, ask questions in plain English, or run a multi-step analysis and download the report.
+Public Streamlit edition of AI Data Analyst. Compare retail sales by region, switch to product averages or upload your own non-sensitive CSV. Download the resulting table as a text report.
 
-## What it can do
+Run with Python 3.12 from this branch.
 
-- **Explore a dataset:** preview rows, inspect data types and missing values, review summary statistics, distributions and correlations.
-- **Ask questions:** describe what you want to know and the AI drafts pandas code. The app shows the code and its output so the analysis is easier to inspect.
-- **Deep analysis:** give the agent a broader question. It works through a series of analysis steps and writes a Markdown report.
-- **Keep track of a session:** switch between recently uploaded datasets, revisit questions and export the question list.
-- **Choose an AI provider:** supports Google Gemini and Anthropic Claude. You can use a server-side demo key or provide your own key for the current session.
+    python -m pip install -r requirements.txt
+    python -m pytest -q
+    python -m streamlit run app.py
 
-## Run locally
+Use **public-demo** and **app.py** on Community Cloud. No secrets required. The separate main branch is a local experiment that executes generated code and should stay off public hosting.
 
-Use Python 3.10 or newer.
+The public edition parses a limited question grammar and runs fixed pandas operations. Try **Total Sales by Region**, **Average Units by Product** or **Count rows**. Only simple decimal columns are treated as numbers. Blank cells count as missing. Headers containing “ by ” can be ambiguous.
 
-```bash
-git clone https://github.com/som-sys/ai-data-analyst.git
-cd ai-data-analyst
-python -m venv .venv
-```
-
-Activate the environment:
-
-```powershell
-# Windows PowerShell
-.venv\\Scripts\\Activate.ps1
-```
-
-```bash
-# macOS / Linux
-source .venv/bin/activate
-```
-
-Install and start:
-
-```bash
-python -m pip install -r requirements.txt
-streamlit run app.py
-```
-
-## API key setup
-
-Create `.streamlit/secrets.toml` locally. Do not commit this file.
-
-For Gemini:
-
-```toml
-PROVIDER = "gemini"
-GEMINI_API_KEY = "your-gemini-api-key"
-MODEL = "your-supported-gemini-model"
-```
-
-For Claude:
-
-```toml
-PROVIDER = "claude"
-ANTHROPIC_API_KEY = "your-anthropic-api-key"
-MODEL = "your-supported-claude-model"
-```
-
-The repository includes non-secret Streamlit appearance and upload settings in `.streamlit/config.toml`. Keep credentials in `.streamlit/secrets.toml` or your deployment platform's secret manager.
-
-## Data and privacy
-
-The application processes the uploaded CSV in the app process. Prompts sent to the selected AI provider include column names, data types, missing-value counts and a small sample of rows, plus the user's question. Do not upload personal, confidential or otherwise sensitive data unless you have permission and have reviewed the provider's data-handling terms.
-
-Your own API key is kept in Streamlit session state and is not written to a project file. Session history and uploaded datasets are held in memory for the current visit; they are not a persistent database.
-
-## Important execution limitation
-
-The AI can generate Python code that the application executes. The current AST checks, restricted built-ins and execution timeout are useful guardrails, but **they are not a secure sandbox**. Generated code runs in the same application process. Do not deploy this version as a public service for untrusted users or treat it as safe for sensitive workloads. A production deployment needs code execution isolated in a separate, locked-down process or container with resource, filesystem and network restrictions.
-
-## Project structure
-
-| Path | Purpose |
-|---|---|
-| `app.py` | Streamlit interface, AI provider calls, analysis and session history |
-| `.streamlit/config.toml` | Non-secret Streamlit configuration |
-| `requirements.txt` | Python dependencies |
-
-## Current limitations
-
-- Recent datasets and questions are session-only.
-- The app does not include a benchmark suite, so no accuracy or reliability claims are made.
-- Analysis quality depends on the selected model and the quality of the uploaded data.
-- A live demo and screenshots are not included yet.
-
-## Built with
-
-Python, pandas, NumPy, matplotlib, Streamlit, Google Gemini and Anthropic Claude.
+Files are processed server-side. Use UTF-8 CSV up to 1,000,000 bytes, 5,000 rows, 32 columns, 60 characters per header and 256 per cell. Grouped results support 100 groups. These limits bound individual analyses, not aggregate traffic.
