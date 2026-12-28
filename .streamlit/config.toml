@@ -8,6 +8,7 @@ font = "sans serif"
 
 [server]
 maxUploadSize = 10
+disconnectedSessionTTL = 900
 
 [client]
 showErrorDetails = "none"

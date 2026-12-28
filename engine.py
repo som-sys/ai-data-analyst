@@ -1,5 +1,6 @@
 """The model proposes a plan. Only these pandas operations can run."""
 import json
+import re
 import pandas as pd
 import numpy as np
 
@@ -9,7 +10,8 @@ Keys: op (required), column, group, other, order (asc or desc), filter, comparis
 Omit unused fields. op is one of sum, mean, min, max, median, std, count, unique,
 summary, missing, preview, distribution, correlation, scatter, ratio, trend, unsupported.
 count counts rows. unique counts distinct column values. group is an optional dimension
-for aggregations. Return all groups sorted by metric, highest first unless order asc.
+for aggregations. For highest/lowest TOTAL by group, use op=sum and order=desc/asc.
+max/min refer to single observations. Never use them to rank totals. Return all groups sorted by metric, highest first unless order asc.
 ratio divides sum(column) by sum(other). trend sums numeric column by calendar month
 from group (a date column). scatter and correlation use two numeric columns, column and other.
 Optional row filter: filter=column name, comparison=eq/ne/gt/ge/lt/le, value=literal.
@@ -117,6 +119,55 @@ def calculate(df, plan):
             "plan": json.dumps(p, ensure_ascii=False)}
 
 
+def align_aggregation(plan, question, df):
+    """Separate the metric being aggregated from the direction of the ranking."""
+    if not isinstance(plan, dict) or plan.get("op") not in ("sum", "max", "min", "mean", "median"):
+        return plan
+    q = question.casefold()
+    metrics = [name for name in df.select_dtypes("number")
+               if re.search(r"\b(?:total|sum of|combined)\s+" + re.escape(name.casefold()) + r"(?!\w)", q)]
+    if len(metrics) != 1 or re.search(r"\b(?:average|mean|median|ratio|percent|per unit)\b", q):
+        return plan
+    metric = metrics[0]
+    if plan.get("column") not in (None, metric):
+        return plan
+    plan = dict(plan, op="sum", column=metric)
+    groups = [name for name in df if name != metric and
+              re.search(r"\b(?:which|what|by|per|each)\s+" + re.escape(name.casefold()) + r"s?\b", q)]
+    if len(groups) == 1:
+        plan["group"] = groups[0]
+    if plan.get("group"):
+        if re.search(r"\b(lowest|least|smallest|bottom)\b", q):
+            plan["order"] = "asc"
+        elif re.search(r"\b(highest|most|largest|top|lead)\b", q):
+            plan["order"] = "desc"
+    return plan
+
+
+def ranked_answer(item, question):
+    """Compute the top-two difference from the table instead of asking the model to subtract."""
+    plan = json.loads(item["plan"])
+    if plan["op"] != "sum" or not plan.get("group") or not re.search(
+            r"\b(lead|led|ahead|runner.up|gap|beat|by how much)\b", question, re.I):
+        return None
+    if re.search(r"\b(percent|percentage|relative|share|third|last)\b|%", question, re.I):
+        return None
+    table = item["result"].dropna(subset=["Value"])
+    if len(table) < 2:
+        return None
+    first, second = table.iloc[0], table.iloc[1]
+    gap = abs(float(first.Value) - float(second.Value))
+    def fmt(x):
+        return f"{x:,.12g}"
+    label = plan["group"]
+    if gap == 0:
+        return f"{label} {first.Group} and {label} {second.Group} are tied at {fmt(first.Value)} each."
+    direction = "ahead of" if first.Value > second.Value else "below"
+    return (f"{label} {first.Group} is {fmt(gap)} {direction} {label} {second.Group}. "
+            f"Total {plan['column']} was {fmt(first.Value)} for {first.Group} and {fmt(second.Value)} "
+            f"for {second.Group}. I summed each group before comparing the first two.")
+
+
 def next_step(ask, context, deep=False):
     prompt = PLAN + (" Choose a different next step based on previous evidence. Return "
                      '{"op":"done"} when there is sufficient evidence.' if deep else "")
@@ -126,6 +177,7 @@ def next_step(ask, context, deep=False):
             plan = json.loads(raw.strip().removeprefix("```json").removesuffix("```"))
             if deep and plan == {"op":"done"} and context["has_results"]:
                 return None
+            plan = align_aggregation(plan, context.get("goal", ""), context["data"])
             return calculate(context["data"], plan)
         except (ValueError, KeyError, TypeError, OverflowError, AttributeError, RecursionError):
             prompt += " Previous plan was invalid. Check column names and types or try a simpler operation."

@@ -4,7 +4,7 @@
 
 Which region sold the most, and did it sell more units or charge higher prices? Choose **Try sample sales** to explore eight tea and coffee orders, or attach your own CSV in the chat bar.
 
-Gemini reads your question, picks a calculation and explains what the numbers mean. Pandas does the arithmetic. Open **Show calculation** to check how the result was calculated.
+Gemini reads your question, picks a calculation and explains what the numbers mean. Pandas does the arithmetic. For questions such as “Which store had the highest total revenue?”, the app checks that the calculation sums sales before ranking stores. Open **Show calculation** to check how the result was calculated.
 
 - **Chat** remembers recent questions about the current file. Ask “Which region had the highest total sales?” and follow up with “How many units did each region sell?”
 - **Overview** shows missing values, summary statistics, distributions and correlations. Choose **Give me the short version** for an AI summary.
@@ -22,6 +22,6 @@ python -m streamlit run app.py
 
 Set `GEMINI_API_KEY` in Streamlit Secrets for AI features. See the [guide](GUIDE.md) for configuration and limits. Run `python -m pytest -q` to check the calculations and app with simulated provider responses.
 
-Use non-sensitive data only. AI requests can include sample rows, common values, statistics, recent questions and results. Check the calculations before acting on an interpretation.
+Use non-sensitive data only. For same-tab recovery, the server keeps recent results and datasets in a temporary memory cache. See the [retention limits](GUIDE.md). AI requests can include sample rows, common values, statistics, recent questions and results. Check the calculations before acting on an interpretation.
 
 The original local experiment ran model-written Python. The public app validates a structured plan and runs predefined calculations instead. Questions requiring arbitrary Python are outside the public app’s scope.

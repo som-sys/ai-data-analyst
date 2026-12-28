@@ -7,7 +7,8 @@ import pandas as pd
 import streamlit as st
 
 from analysis import answer, read_csv
-from engine import next_step, GUARD
+from engine import next_step, ranked_answer, GUARD
+from recovery import resume, checkpoint
 from provider import ask, secret, KEY, NAME, LLMError, MAX_FREE_CALLS
 
 MAX_AGENT_STEPS = 6
@@ -347,7 +348,7 @@ def recent_window():
         st.bar_chart(pd.Series({n: len(r["history"]) for n, r in lib.items()}))
     else:
         st.info("Questions you ask in the Chat tab will be listed here.")
-    st.caption(f"This only lasts for your current visit. Refresh or close the page and it's gone. "
+    st.caption(f"This tab can recover recent results after a short disconnect. Download anything you want to keep. "
                f"I keep your last {MAX_DATASETS} datasets and drop the oldest first.")
 
 
@@ -366,6 +367,7 @@ def floating_buttons():
 # ---------------- Main ----------------
 def clear_chat():
     st.session_state.history.clear()
+    checkpoint()
 
 
 def eda_tab(df):
@@ -473,11 +475,11 @@ def chat_tab(df):
             try:
                 if connected():
                     prompt = chat_context_messages(df, q, history)[0]["content"]
-                    item = next_step(ask, {"data":df, "question":prompt, "has_results":False})
+                    item = next_step(ask, {"data":df, "question":prompt, "goal":q, "has_results":False})
                     item["intent"] = q
                     item["stdout"] = ""
                     try:
-                        item["stdout"] = ask(GUARD + " Answer the current question using this calculation. Give the answer first, then a short explanation.",
+                        item["stdout"] = ranked_answer(item, q) or ask(GUARD + " Answer the current question using this calculation. Give the answer first, then a short explanation.",
                                              prompt + "\n" + format_analysis_evidence([item]))
                     except LLMError as exc:
                         item["stdout"] = f"Calculation complete. Explanation unavailable. {exc}"
@@ -506,14 +508,14 @@ def agent_tab(df):
     goal = st.text_input("What should I dig into for you?", max_chars=600,
                          placeholder="What seems to drive sales the most?", key="goal_"+st.session_state.file_name)
     if st.button("Run deep analysis") and goal.strip():
-        rec["steps"], rec["report"], rec["goal"] = [], "", goal
+        # Keep the last successful report if this run gets interrupted.
+        evidence = []
         base = business_analysis_guidance(df,goal) + "\n" + dataset_analysis_context(df)[:9000]
-        evidence = rec["steps"]
         for i in range(MAX_AGENT_STEPS):
             with st.spinner(f"Checking the evidence · step {i+1}"):
                 prompt = base + "\nPrevious steps:\n" + format_analysis_evidence(evidence)[:17000]
                 try:
-                    step = next_step(ask, {"data":df,"question":prompt,"has_results":bool(evidence)}, deep=True)
+                    step = next_step(ask, {"data":df,"question":prompt,"goal":goal,"has_results":bool(evidence)}, deep=True)
                 except ValueError:
                     if not evidence:
                         st.warning("I couldn't find a supported calculation for that goal.")
@@ -525,7 +527,9 @@ def agent_tab(df):
                 evidence.append(step)
         with st.spinner("Writing and checking your report…"):
             facts = base + "\nExecuted evidence:\n" + format_analysis_evidence(evidence)[:17000]
-            rec["report"] = ask(REPORT_SYSTEM + GUARD, facts)
+            draft = ask(REPORT_SYSTEM + GUARD, facts)
+            rec.update(steps=evidence, report=draft, goal=goal)
+            checkpoint()
             try:
                 rec["report"] = ask(REPORT_SYSTEM + GUARD + " Review the following draft against the evidence and return the corrected report.",
                                     facts[:26000] + "\nDraft:\n" + rec["report"][:3900])
@@ -546,6 +550,10 @@ def main():
     st.html(CSS)
     for k,v in (("history",[]),("df",None),("file_name",None),("summary",None),("library",{})):
         st.session_state.setdefault(k,v)
+    restored = resume()
+    if restored:
+        activate(restored)
+        st.caption("Restored this tab’s last saved analysis. Personal API keys are never restored.")
     floating_buttons()
     if st.session_state.df is None:
         st.html(WELCOME)
@@ -556,9 +564,10 @@ def main():
     else:
         st.info(f"AI disconnected. Open API key to use {NAME}. You can still explore data and run basic pandas calculations.")
     if st.session_state.df is None:
-        st.caption("Attach a CSV up to 10 MB with the paperclip below. Large files are sampled. Never upload confidential records.")
+        st.caption("Attach a CSV up to 10 MB. Large files are sampled. This tab can recover recent work from server memory for up to 15 minutes. Never upload confidential records.")
     if st.session_state.df is None and st.button("Try sample sales", type="primary"):
         register_dataset("Sample sales", read_csv(SAMPLE))
+        checkpoint()
         st.rerun()
     reply = st.chat_input("Ask anything about your data, or attach a CSV", accept_file=True,
                           file_type=["csv"], max_chars=600, max_upload_size=10)
@@ -570,6 +579,7 @@ def main():
             st.error("Check your CSV. Use up to 10 MB, 32 unique columns and 256 characters per cell.")
             return
         register_dataset(file.name[:150], data)
+        checkpoint()
         if reply.text.strip():
             set_pending(reply.text.strip())
         st.rerun()
@@ -583,12 +593,19 @@ def main():
     if df.attrs.get("source_rows", 0) > len(df):
         st.warning(f"Using a random sample of {len(df):,} of {df.attrs['source_rows']:,} rows. Totals describe the sample only.")
     st.text(f"{st.session_state.file_name}  ·  {len(df):,} rows  ·  {len(df.columns)} columns")
-    for tab, fn in zip(st.tabs(["Chat", "Overview", "Deep analysis"]), (chat_tab, eda_tab, agent_tab)):
+    active = st.session_state.library[st.session_state.file_name]
+    if restored and active.get("report"):
+        st.session_state.restored_report = restored
+    default = "Deep analysis" if st.session_state.get("restored_report") == st.session_state.file_name else "Chat"
+    tabs = st.tabs(["Chat", "Overview", "Deep analysis"], default=default)
+    for tab, fn in zip(tabs, (chat_tab, eda_tab, agent_tab)):
         with tab:
             try:
                 fn(df)
             except LLMError as exc:
                 st.error(str(exc))
+    save_active()
+    checkpoint()
 
 
 if __name__ == "__main__":

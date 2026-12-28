@@ -24,7 +24,7 @@ The shared key allows 15 calls per session, with 12 calls per minute and 120 per
 
 Attach a CSV up to 10 MB with up to 32 unique headers and 256 characters per cell. UTF-8 works best. Windows-1252 is the fallback. Large uploads use a repeatable random sample of at most 100,000 rows or one million cells, whichever comes first. The app warns when totals only cover a sample.
 
-**Recent** keeps up to five datasets and 30 chat turns per dataset in the current session. **New chat** clears the current conversation. Download the text answer, Markdown report or CSV history before closing the session.
+**Recent** keeps up to five datasets and 30 chat turns per dataset in the current session. **New chat** clears the current conversation. Short disconnects and reloads in the same tab can recover saved results for up to 15 minutes. The tab holds a temporary recovery ID. The server keeps a bounded, in-memory copy of the dataset library, completed reports, chat history and usage count. Recovery excludes personal API keys and never resubmits an interrupted question. Closing the tab, disabled browser storage, memory limits or a server restart can prevent recovery. Download the text answer, Markdown report or CSV history before closing the session.
 
 ## How questions work
 
