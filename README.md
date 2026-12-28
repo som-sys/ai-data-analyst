@@ -15,6 +15,25 @@ The connection status shows whether a shared AI key is configured. If AI is disc
 
 [Read the six live Gemini results, the original failures and the calculation retest](evaluation/README.md).
 
+## Try the sample data
+
+The original built-in sales example requires no upload. To explore other scenarios, download one of these synthetic files and attach it in the chat bar.
+
+| CSV | Rows | Example question |
+|---|---:|---|
+| [Retail orders](data/samples/retail_orders.csv) | 120 | Total Sales by Region |
+| [Support tickets](data/samples/support_tickets.csv) | 95 | Average ResolutionHours by Channel |
+
+Both files contain synthetic, non-sensitive demonstration data. The existing sample of eight sales rows and the evaluation dataset are unchanged.
+
+## Application screenshots
+
+![Verified live Gemini result: sales grouped by region](assets/screenshots/live-sales-answer.jpg)
+
+![Verified live overview of the built-in sample](assets/screenshots/live-overview.jpg)
+
+The live sample returned South 42,200; West 35,400; East 34,600; and North 30,300. The figures are directly reproducible from the included eight rows. The results describe synthetic transactions, not a real business.
+
 ## Run locally
 
 ```bash
