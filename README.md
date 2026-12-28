@@ -13,6 +13,8 @@ Gemini reads your question, picks a calculation and explains what the numbers me
 
 The connection status shows whether a shared AI key is configured. If AI is disconnected, use **API key** for a session key. Basic pandas questions and the overview work without a key. Those answers are labelled separately.
 
+[Read the paraphrase evaluation and its five failed calculation checks](evaluation/README.md).
+
 ## Run locally
 
 ```bash
