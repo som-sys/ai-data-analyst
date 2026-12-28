@@ -27,6 +27,7 @@ if __name__ == "__main__":
             totals[row["Store"]] += int(row["Revenue"])
     expected = totals.most_common()
     print("Independent totals:", expected)
+    failures = 0
     for question in questions:
         print(question)
         for operation in ("sum", "max"):
@@ -34,6 +35,7 @@ if __name__ == "__main__":
                 return json.dumps({"op": operation, "group": "Store", "column": "Revenue"})
             item = next_step(planner, {"data": read_csv(path.read_bytes()), "question": question, "goal": question})
             ranked = list(item["result"].itertuples(index=False, name=None))
+            failures += ranked != expected
             print(operation, ranked, "gap", ranked[0][1] - ranked[1][1],
                   "PASS" if ranked == expected else "FAIL")
-
+    raise SystemExit(bool(failures))

@@ -124,9 +124,19 @@ def align_aggregation(plan, question, df):
     if not isinstance(plan, dict) or plan.get("op") not in ("sum", "max", "min", "mean", "median"):
         return plan
     q = question.casefold()
-    metrics = [name for name in df.select_dtypes("number")
-               if re.search(r"\b(?:total|sum of|combined)\s+" + re.escape(name.casefold()) + r"(?!\w)", q)]
-    if len(metrics) != 1 or re.search(r"\b(?:average|mean|median|ratio|percent|per unit)\b", q):
+    if re.search(r"\b(?:average|mean|median|ratio|percent|per unit)\b", q):
+        return plan
+    numeric = list(df.select_dtypes("number"))
+    metrics = [name for name in numeric if re.search(
+        r"\b(?:total|sum(?: of)?|combined|cumulative)\s+" + re.escape(name.casefold()) + r"(?!\w)", q)]
+    # Plain-language questions may describe adding transactions without naming a field.
+    pooling = re.search(r"\b(?:add(?:ing)? up|combin(?:e|ing) (?:all|every)|took in the most money)\b", q)
+    if not metrics and pooling:
+        metric = plan.get("column")
+        if metric not in numeric or not plan.get("group"):
+            return plan
+        metrics = [metric]
+    if len(metrics) != 1:
         return plan
     metric = metrics[0]
     if plan.get("column") not in (None, metric):
@@ -148,7 +158,7 @@ def ranked_answer(item, question):
     """Compute the top-two difference from the table instead of asking the model to subtract."""
     plan = json.loads(item["plan"])
     if plan["op"] != "sum" or not plan.get("group") or not re.search(
-            r"\b(lead|led|ahead|runner.up|gap|beat|by how much)\b", question, re.I):
+            r"\b(lead|led|ahead|runner.up|gap|beat|by how much|second place|winning margin)\b", question, re.I):
         return None
     if re.search(r"\b(percent|percentage|relative|share|third|last)\b|%", question, re.I):
         return None
