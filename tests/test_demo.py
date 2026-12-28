@@ -19,14 +19,23 @@ def test_questions():
             answer(df, q)
 
 
-def test_ui():
-    ui = AppTest.from_file("../app.py").run(timeout=15)
-    assert not ui.exception
-    assert ui.dataframe[-1].value.Value.iloc[0] == 42200
-    ui.text_input[0].set_value("Count rows")
-    ui.button[0].click().run()
-    assert ui.dataframe[-1].value.Value.iloc[0] == 8
+def button(ui, label):
+    return next(b for b in ui.button if b.label == label).click().run(timeout=20)
 
+
+def test_ui(monkeypatch):
+    import provider
+    monkeypatch.setattr(provider, "secret", lambda name: "")
+    ui = AppTest.from_file("../app.py").run(timeout=15)
+    button(ui, "Try sample sales")
+    assert not ui.exception
+    button(ui, "Total Sales by Region")
+    assert not ui.exception
+    assert ui.session_state["history"][-1]["result"].Value.iloc[0] == 42200
+    ui.session_state["pending_q"] = "Count rows"
+    ui.run(timeout=15)
+    assert ui.session_state["history"][-1]["result"].Value.iloc[0] == 8
+    assert not ui.exception
 
 
 def test_rank_and_count():

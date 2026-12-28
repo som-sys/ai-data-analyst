@@ -1,24 +1,42 @@
 import csv
 import io
 import re
+import random
 
 import pandas as pd
 
 
-def read_csv(raw):
-    if len(raw) > 1_000_000 or b"\x00" in raw:
+def read_csv(raw, *, upload=False):
+    if len(raw) > (10_000_000 if upload else 1_000_000) or b"\x00" in raw:
         raise ValueError
-    reader = csv.reader(io.StringIO(raw.decode("utf-8-sig"), newline=""), strict=True)
+    try:
+        text = raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        if not upload:
+            raise
+        text = raw.decode("cp1252", errors="replace")
+    reader = csv.reader(io.StringIO(text, newline=""), strict=True)
     names = [s.strip() for s in next(reader, [])]
     if not 1 <= len(names) <= 32 or len(set(x.casefold() for x in names)) != len(names):
         raise ValueError
     if any(not x or len(x) > 60 or not x.isprintable() for x in names):
         raise ValueError
     rows = []
+    rng = random.Random(0)
+    seen = 0
     for row in reader:
-        if len(row) != len(names) or len(rows) >= 5000 or any(len(v) > 256 for v in row):
+        if len(row) != len(names) or (not upload and len(rows) >= 5000) or any(len(v) > 256 for v in row):
             raise ValueError
-        rows.append([v.strip() or None for v in row])
+        seen += 1
+        # A uniform reservoir keeps large uploads within a fixed memory budget.
+        limit = min(100_000, 1_000_000 // len(names))
+        cleaned = [v.strip() or None for v in row]
+        if len(rows) < limit:
+            rows.append(cleaned)
+        else:
+            slot = rng.randrange(seen)
+            if slot < limit:
+                rows[slot] = cleaned
     if not rows:
         raise ValueError
     data = pd.DataFrame(rows, columns=names)
@@ -26,6 +44,7 @@ def read_csv(raw):
         values = data[name].dropna()
         if len(values) and values.str.fullmatch(r"[+-]?\d{1,12}(?:\.\d{1,8})?").all():
             data[name] = pd.to_numeric(data[name]).astype(float)
+    data.attrs["source_rows"] = seen
     return data
 
 
