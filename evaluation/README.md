@@ -1,5 +1,28 @@
 # Does changing the wording change the calculation?
 
+## Live retest on 28 December 2026
+
+All six phrasings returned **Store B by 60 over Store C**. The expected answer was calculated independently from seven transactions: B totals 270, C totals 210, and A totals 200. The two rows for C are separate sales of 105 each.
+
+I uploaded the fixture once to the public Streamlit app, using its shared Gemini connection. I submitted the six prompts below once each in order, choosing **New chat** between questions so earlier answers could not supply the result. A pass required the correct winner and numerical lead. Gemini proposes the calculation, pandas executes it, and the app can format the ranked answer directly. The displayed response measures that full workflow.
+
+| Prompt (exact wording below) | Opening of the public app’s response | Verdict |
+|---|---|---|
+| 1 · Most total revenue | “Store B is 60 ahead of Store C.” | Pass |
+| 2 · Sum by store | “Store B, difference: 60.0” | Pass |
+| 3 · Took in the most money | “Store B is 60 ahead of Store C.” | Pass |
+| 4 · Add up the till receipts | “Store B, winning margin: 60.0” | Pass |
+| 5 · Cumulative revenue | “Store B is 60 ahead of Store C.” | Pass |
+| 6 · Combine every sale | “Store B is 60 ahead of Store C.” | Pass |
+
+All six answers included B’s 270 and C’s 210. Responses 2 and 4 mentioned one duplicate row. Repeated values are expected in this fixture and both sales belong in the total. Response 4 also included an irrelevant caution about correlation. There were zero numerical failures in this run. Each wording was tried once on one dataset.
+
+## Controlled retest
+
+After [the calculation fix](https://github.com/som-sys/ai-data-analyst/commit/aa3f3f4), all six questions produced the correct full ranking when supplied a sum plan, and all six also passed when supplied an incorrect maximum plan. The same check previously failed five of those maximum-plan cases. The script exits with a failure status if a ranking differs from the independent answer key.
+
+## Original evaluation
+
 Tested revision [a0c67c4](https://github.com/som-sys/ai-data-analyst/commit/a0c67c4). Six questions ask which store earned the most across all transactions and how far ahead it was. **The calculation layer recovered from a wrong maximum plan for one of the six phrasings.** Even the explicit instruction “Sum Revenue by Store” slipped through.
 
 ## Answer key
@@ -19,7 +42,7 @@ Each question went through the same calculation function used by chat, with no e
 | Compare cumulative revenue across stores. Name the leader and quantify its advantage over the runner-up. | B by 60 · pass | A by 75 · fail |
 | Ignore the size of any single sale. Combining every sale at each location, who wins and by how much over the next location? | B by 60 · pass | A by 75 · fail |
 
-The correct plan passed 6/6. With the wrong plan, the phrase “total revenue” triggered a correction. The other five wordings let the maximum calculation stand. These counts measure the app's ability to correct a supplied plan. Gemini's choice of plan and its final wording require a separate end-to-end measurement. The attempted live six-question run ended before any responses were recorded.
+The correct plan passed 6/6. With the wrong plan, the phrase “total revenue” triggered a correction. The other five wordings let the maximum calculation stand. These counts measure the app's ability to correct a supplied plan. Gemini's choice of plan and its final wording require a separate end-to-end measurement. The original attempted live six-question run ended before any responses were recorded.
 
 ## Earlier end-to-end observations
 
