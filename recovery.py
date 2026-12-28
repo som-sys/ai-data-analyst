@@ -15,9 +15,7 @@ MAX_BYTES = 96 * 1024 * 1024
 # recovery handle for a fresh one. The browser never stores the actual CSV.
 bridge = st.components.v2.component("analyst_recovery", js="""
 export default function(component) {
-  const {data, setStateValue, parentElement} = component;
-  if (parentElement.dataset.ticket === data) return;
-  parentElement.dataset.ticket = data;
+  const {data, setStateValue} = component;
   const name = "analyst.recovery.v1";
   let previous = "";
   try {
