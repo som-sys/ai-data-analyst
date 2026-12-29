@@ -23,8 +23,9 @@ The original built-in sales example requires no upload. To explore other scenari
 |---|---:|---|
 | [Retail orders](data/samples/retail_orders.csv) | 120 | Total Sales by Region |
 | [Support tickets](data/samples/support_tickets.csv) | 95 | Average ResolutionHours by Channel |
+| [Marketing campaigns](data/samples/marketing_campaigns.csv) | 144 | Total Revenue by Channel |
 
-Both files contain synthetic, non-sensitive demonstration data. The existing sample of eight sales rows and the evaluation dataset are unchanged.
+All three downloadable files contain synthetic, non-sensitive demonstration data. The existing sample of eight sales rows and the evaluation dataset are unchanged.
 
 ## Application screenshots
 
@@ -33,6 +34,14 @@ Both files contain synthetic, non-sensitive demonstration data. The existing sam
 ![Verified live overview of the built-in sample](assets/screenshots/live-overview.jpg)
 
 The live sample returned South 42,200; West 35,400; East 34,600; and North 30,300. The figures are directly reproducible from the included eight rows. The results describe synthetic transactions, not a real business.
+
+### Marketing campaigns example
+
+[**Download the marketing campaigns CSV**](https://raw.githubusercontent.com/som-sys/ai-data-analyst/main/data/samples/marketing_campaigns.csv). The 144 synthetic records contain campaign date, channel, region, spend, impressions, clicks, orders and revenue. Attach the file in the chat bar and ask **Total Revenue by Channel**.
+
+The live Gemini response returned Search 375,549.18; Social 201,274.22; Email 165,030.15; and Display 130,411.17. I checked all four grouped totals directly with pandas. This comparison describes synthetic revenue, not marketing effectiveness or causality.
+
+![Live marketing campaign revenue totals and bar chart](assets/screenshots/marketing-campaigns-analysis.jpg)
 
 ## Run locally
 
